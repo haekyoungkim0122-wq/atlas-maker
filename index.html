@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas Maker</title>
+<meta name="description" content="Make clean maps for history and geography: a globe you can turn and zoom, detailed rivers, borders past and present, terrain, places with your own icons, labels in English and Korean, arrows and notes, exported as images.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="lib/maplibre-gl.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <span class="logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>Atlas Maker</span>
+  <input id="title" class="title" aria-label="Map title" value="Europe after the Congress of Vienna">
+  <div class="seg" id="lang" role="group" aria-label="Label language">
+    <button data-v="en">English</button><button data-v="ko">한국어</button><button data-v="local">Local</button>
+  </div>
+  <button id="btnNew" class="ghost">New</button>
+  <button id="btnMaps" class="ghost">My maps</button>
+  <button id="btnSave" class="ghost">Save</button>
+  <button id="btnExport" class="primary">Export</button>
+</header>
+
+<div class="work">
+  <aside class="panel left" id="left">
+    <section>
+      <h2>Go to</h2>
+      <form id="goForm" class="search" autocomplete="off">
+        <input id="goInput" type="search" placeholder="A country, city, river or sea" aria-label="Go to a place">
+      </form>
+      <div id="goResults"></div>
+      <span class="hint">Or drag the globe to turn it and scroll to zoom. Right-drag (or Ctrl-drag) to rotate and tilt.</span>
+    </section>
+    <section>
+      <h2>Layers</h2>
+      <div id="layers"></div>
+    </section>
+  </aside>
+
+  <main class="stage">
+    <div class="toolbar" role="toolbar" aria-label="Drawing tools" id="tools"></div>
+    <div class="stylebar" id="stylebar" hidden></div>
+    <div class="mapwrap" id="mapwrap">
+      <div id="map" aria-label="Map"></div>
+      <div id="mapTitle" class="maptitle"></div>
+      <div id="legend" class="legend"></div>
+      <div id="credits" class="credits"></div>
+      <div class="status" id="status">Loading the map…</div>
+    </div>
+  </main>
+
+  <aside class="panel right" id="right">
+    <section>
+      <h2>Map style</h2>
+      <div id="styles" class="styles"></div>
+      <label class="check"><input type="checkbox" id="optGrat">Latitude and longitude lines</label>
+      <label class="check"><input type="checkbox" id="optLegend">Legend</label>
+      <label class="check"><input type="checkbox" id="optSources">Sources line</label>
+    </section>
+    <section>
+      <h2>View</h2>
+      <div class="row">
+        <button class="chip" id="vNorth">North up</button>
+        <button class="chip" id="vFlat">Look straight down</button>
+        <button class="chip" id="vWorld">Whole globe</button>
+      </div>
+      <span class="hint" id="viewInfo"></span>
+    </section>
+    <section id="inspector">
+      <h2>Selected</h2>
+      <p class="hint">Click a place, a label, a river or a drawing on the map to edit it here.</p>
+    </section>
+  </aside>
+</div>
+
+<dialog id="dlgExport">
+  <form method="dialog" class="dlg">
+    <h2>Export map</h2>
+    <label class="field">Size<select id="expSize"><option value="1">Screen size</option><option value="2" selected>2× (slides, documents)</option><option value="3">3×</option><option value="4">4× (print, A4)</option><option value="6">6× (large print, A3)</option></select></label>
+    <p class="hint" id="expInfo">Exports a PNG image of what you see, with the title, legend and sources line.</p>
+    <div class="row end"><button value="cancel" class="ghost">Cancel</button><button type="button" id="doExport" class="primary">Download</button></div>
+    <p class="hint" id="expMsg"></p>
+  </form>
+</dialog>
+
+<dialog id="dlgMaps">
+  <form method="dialog" class="dlg">
+    <h2>My maps</h2>
+    <p class="hint">Maps are saved in this browser only.</p>
+    <div id="mapsList"></div>
+    <div class="row end"><button value="close" class="ghost">Close</button></div>
+  </form>
+</dialog>
+
+<script src="lib/topojson-client.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
