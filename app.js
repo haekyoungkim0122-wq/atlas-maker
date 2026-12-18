@@ -1,4 +1,4 @@
-// Atlas Maker v0.2: a globe you can turn and zoom, built on MapLibre GL JS.
+// Atlas Maker v1.1: a globe you can turn and zoom, built on MapLibre GL JS.
 // Base map detail comes from OpenStreetMap vector tiles (OpenFreeMap), terrain from
 // AWS Terrain Tiles, and past borders, mountain ranges and the place list from files in data/.
 import * as maplibregl from './lib/maplibre-gl.mjs';
@@ -10,46 +10,53 @@ const DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}
 const GEOCODER = 'https://nominatim.openstreetmap.org/search';
 const LOWZ = 5;
 const YEARS = [-3000, -2000, -1500, -1000, -700, -500, -400, -323, -300, -200, -100, -1, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1279, 1300, 1400, 1492, 1500, 1530, 1600, 1650, 1700, 1715, 1783, 1800, 1815, 1878, 1880, 1900, 1914, 1920, 1930, 1938, 1945, 1960, 1994, 2000, 2010];
-const COLORS = ['#14201A', '#B3261E', '#15803D', '#1D4ED8', '#C2410C', '#7E22CE', '#0E7490', '#FFFFFF'];
+// Colours offered in every colour picker. A colour you add replaces red, then green, blue and white.
+const PALETTE = ['#14201A', '#B3261E', '#15803D', '#1D4ED8', '#FFFFFF'];
 const SHAPES = ['circle', 'square', 'triangle', 'star', 'diamond'];
 const FILLS = ['#F4D9C6', '#E3E8C8', '#EAD7E6', '#F3E7B8', '#D5EAD8', '#F0D4D4', '#E2D9EE', '#E8E0D0', '#F6E2C8', '#DDE6C0'];
 const FONT = { r: ['Noto Sans Regular'], b: ['Noto Sans Bold'], i: ['Noto Sans Italic'] };
 const STYLES = {
-  textbook: { name: 'Textbook', land: '#F3F0E6', water: '#C9DFEC', river: '#4F8BC0', border: '#8A6E5E', ink: '#14201A', wood: '#D9E7C6', grass: '#E6EDCF', ice: '#FFFFFF', sand: '#F1E4BF', road: '#C8553D', rail: '#6B6B6B', mtn: '#8B6B4A', sea: '#3F6E95', band: '#D9C4E0', histAlpha: 0.75, swatch: ['#C9DFEC', '#F3F0E6'] },
-  bw: { name: 'Black and white', land: '#FFFFFF', water: '#E6E6E6', river: '#7D7D7D', border: '#333333', ink: '#111111', wood: '#F1F1F1', grass: '#F6F6F6', ice: '#FFFFFF', sand: '#F3F3F3', road: '#555555', rail: '#777777', mtn: '#555555', sea: '#555555', band: '#D2D2D2', histAlpha: 0.35, swatch: ['#E6E6E6', '#FFFFFF'] },
+  textbook: { name: 'Textbook', land: '#F3F0E6', water: '#C9DFEC', river: '#4F8BC0', border: '#8A6E5E', ink: '#14201A', wood: '#BFD9A2', grass: '#E6EDCF', ice: '#FFFFFF', sand: '#EAD596', road: '#C8553D', rail: '#6B6B6B', mtn: '#8B6B4A', sea: '#3F6E95', band: '#D9C4E0', histAlpha: 0.75, swatch: ['#C9DFEC', '#F3F0E6'] },
+  bw: { name: 'Black and white', land: '#FFFFFF', water: '#E6E6E6', river: '#7D7D7D', border: '#333333', ink: '#111111', wood: '#E6E6E6', grass: '#F6F6F6', ice: '#FFFFFF', sand: '#EFEFEF', road: '#555555', rail: '#777777', mtn: '#555555', sea: '#555555', band: '#D2D2D2', histAlpha: 0.35, swatch: ['#E6E6E6', '#FFFFFF'] },
   outline: { name: 'Blank outline', land: '#FFFFFF', water: '#FFFFFF', river: '#666666', border: '#222222', ink: '#111111', wood: '#FFFFFF', grass: '#FFFFFF', ice: '#FFFFFF', sand: '#FFFFFF', road: '#888888', rail: '#999999', mtn: '#666666', sea: '#666666', band: '#DDDDDD', histAlpha: 0, swatch: ['#FFFFFF', '#FFFFFF'], coast: true }
 };
 
 // ---------- State ----------
 const defaultState = () => ({
-  v: 2, title: 'Europe after the Congress of Vienna', lang: 'en', style: 'textbook', grat: false, legend: true, sources: true,
-  camera: { center: [15, 48], zoom: 3.2, bearing: 0, pitch: 0 },
+  v: 3, title: 'My Map', lang: 'en', style: 'textbook', grat: false, legend: true, sources: true,
+  camera: { center: [60, 25], zoom: 1.7, bearing: 0, pitch: 0 },
+  palette: [...PALETTE], palMem: 0,
   layers: {
-    borders: { on: true, mode: 'past', year: 1815, provinces: false, names: true, fill: false, look: 'band' },
-    water: { on: true, seaFloor: false, rivers: true, riverNames: true, small: false, seaNames: true, hidden: [], onlyChosen: false, chosen: [] },
-    terrain: { on: true, shade: 0.35, colors: false, three: false, exag: 1.5 },
-    cover: { on: true, wood: true, ice: true, sand: true },
-    mountains: { on: true, areas: true, names: true, peaks: false, hidden: [] },
-    roads: { on: false, motorways: true, main: false, rail: false },
+    borders: { on: true, mode: 'today', year: 1815, countries: true, names: true, provinces: false, provNames: false, fill: false,
+      line: { color: null, style: 'band', width: 0.9 }, provLine: { color: null, style: 'dashed', width: 0.8 } },
+    water: { on: false, seaFloor: false, rivers: true, riverNames: true, small: false, seaNames: true, hidden: [], onlyChosen: false, chosen: [], line: { color: null, style: 'solid', width: 1.1 } },
+    terrain: { on: false, shade: 0.35, colors: false, three: false, exag: 1.5 },
+    cover: { on: false, wood: true, ice: true, sand: true },
+    mountains: { on: false, areas: true, names: true, peaks: false, hidden: [], onlyChosen: false, chosen: [] },
+    roads: { on: false, motorways: true, main: false, rail: false, line: { color: null, style: 'solid', width: 1.4 } },
     places: {
-      on: true, popOn: true, popMin: 1000000, capOn: true, majorOn: false, more: false, picks: [], hidden: [],
+      on: false, popOn: false, popMin: 1000000, capOn: true, majorOn: false, more: false, picks: [], hidden: [],
+      groups: [{ id: 'g1', name: 'My places', icon: { shape: 'circle', color: '#B3261E', filled: true, size: 7 }, bold: true, italic: false }], addTo: 'g1',
       icon: { shape: 'circle', color: '#14201A', filled: true, size: 6 },
-      capIcon: { on: true, shape: 'star', color: '#14201A', filled: true, size: 8 }
+      capIcon: { shape: 'star', color: '#14201A', filled: true, size: 8 },
+      majIcon: { shape: 'square', color: '#14201A', filled: true, size: 6 }
     }
   },
-  open: { places: true },
+  open: { borders: true },
   labels: {},   // 'group:name' -> {text,size,bold,italic,hidden}
   icons: {},    // place key -> {shape,color,filled,size}
   drawings: []
 });
 let S = defaultState();
-let tool = 'select', sel = null, pending = null, localQuery = '', remote = null, goList = null, nextId = 1;
+let tool = 'select', sel = null, selMore = [], pending = null, snapAt = null, localQuery = '', remote = null, goList = null, nextId = 1;
 const undo = [];
-const data = { places: [], hist: null, histYear: null, visible: [] };
+const data = { places: [], hist: null, histYear: null, visible: [], mtns: [] };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmtPop = (n) => (n >= 1e6 ? +(n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n));
 const yearText = (y) => (y < 0 ? -y + ' BC' : String(y));
+// Letters without accents, so "Urumqi" finds "Ürümqi" and "Sao Paulo" finds "São Paulo"
+const fold = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/ø/g, 'o').replace(/Ø/g, 'O').replace(/ł/g, 'l').replace(/ß/g, 'ss').replace(/[ʻʼ’']/g, '');
 function setStatus(t, ms) { $('status').textContent = t; if (ms) setTimeout(() => { if ($('status').textContent === t) $('status').textContent = ''; }, ms); }
 function hash(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); }
 
@@ -59,10 +66,9 @@ function hash(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCod
 function nameExpr(intl) {
   const en = ['coalesce', ['get', 'name:en'], ['get', 'name_en'], ['get', 'name']];
   const ko = ['coalesce', ['get', 'name:ko'], ['get', 'name']];
-  if (S.lang === 'en') return en;
   if (S.lang === 'ko') return ko;
   if (S.lang === 'local') return intl ? en : ['coalesce', ['get', 'name'], en];
-  return ['case', ['all', ['has', 'name:ko'], ['!=', en, ['get', 'name:ko']]], ['format', en, {}, '\n', {}, ['get', 'name:ko'], { 'font-scale': 0.85 }], en];
+  return en;
 }
 function nameIn(en, ko, local) { return S.lang === 'ko' ? ko || en : S.lang === 'local' ? local || en : en; }
 
@@ -86,23 +92,35 @@ function makeIcon(id) {
   else { ctx.fillStyle = '#FFFFFF'; ctx.fill(); ctx.lineWidth = 7; ctx.strokeStyle = color === '#FFFFFF' ? '#14201A' : color; ctx.stroke(); }
   return ctx.getImageData(0, 0, n, n);
 }
-function shapeSvg(shape, color, filled) {
+function shapeSvg(shape, color, filled, px = 20) {
   const ctx = Object.assign(document.createElement('canvas'), { width: 40, height: 40 }).getContext('2d');
   shapePath(ctx, shape, 20, 12); ctx.lineWidth = 3;
   if (filled) { ctx.fillStyle = color; ctx.fill(); if (color === '#FFFFFF') { ctx.strokeStyle = '#14201A'; ctx.stroke(); } }
   else { ctx.strokeStyle = color === '#FFFFFF' ? '#14201A' : color; ctx.stroke(); }
-  return `<img src="${ctx.canvas.toDataURL()}" width="20" height="20" alt="">`;
+  return `<img src="${ctx.canvas.toDataURL()}" width="${px}" height="${px}" alt="">`;
+}
+// A small picture of a line style: colour, style (band, solid, dashed, dotted), width, arrows, bend
+function lineSvg(v, W = 24, H = 14, curve = false) {
+  const sw = Math.max(1, Math.min(W > 40 ? 6 : 3, v.width * (W > 40 ? 1.4 : 1.2))), y = H / 2;
+  const d = curve ? `M3 ${H - 3} Q ${W / 2} ${H / 2 - H * 0.9 * (v.bend ?? 0.3) * 2} ${W - 3} ${H - 3}` : `M3 ${y} L${W - 3} ${y}`;
+  const dash = v.style === 'dashed' ? `stroke-dasharray="${sw * 3} ${sw * 2}"` : v.style === 'dotted' ? `stroke-dasharray="0.01 ${sw * 2.2}" stroke-linecap="round"` : '';
+  const band = v.style === 'band' ? `<path d="${d}" stroke="${STYLES[S.style].band}" stroke-width="${sw * 3 + 4}" fill="none" stroke-linecap="round"/>` : '';
+  const c = v.color === '#FFFFFF' ? '#FFFFFF" style="filter:drop-shadow(0 0 1px #000)' : v.color;
+  const head = (x, dir) => `<path d="M${x} ${y} l${-dir * (4 + sw)} ${-(3 + sw)} l0 ${2 * (3 + sw)}z" fill="${c}"/>`;
+  const heads = !curve && v.head ? (v.head === 'end' || v.head === 'both' ? head(W - 1, 1) : '') + (v.head === 'start' || v.head === 'both' ? head(1, -1) : '') : '';
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${band}<path d="${d}" stroke="${c}" stroke-width="${sw}" fill="none" ${dash}/>${heads}</svg>`;
 }
 
 // ---------- Data ----------
 async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error(url + ' (' + r.status + ')'); return r.json(); }
 async function loadBase() {
-  const p = await getJSON('data/places.json');
+  const [p, m] = await Promise.all([getJSON('data/places.json'), getJSON('data/mountain_labels.json')]);
   // Korean names in the list are often official forms (서울특별시, 부산광역시); atlases use the short form
   const shortKo = (k) => (k ? k.replace(/(특별자치시|특별시|광역시|직할시)$/, '').replace(/^(.{2,})시$/, '$1') : k);
   // Same for Chinese and Japanese city names (東京都, 臺北市)
   const shortCJK = (k) => (k && /[\u3040-\u30ff\u4e00-\u9fff]/.test(k) ? k.replace(/^(.{2,})[市都府]$/, '$1') : k);
   data.places = p.rows.map((r) => ({ name: r[0], ko: shortKo(r[1]), local: shortKo(shortCJK(r[10] || '')) || r[0], at: [r[2], r[3]], pop: r[4], rank: r[5], capital: r[6] === 1, country: r[7], region: r[8], key: r[0] + '|' + r[7] }));
+  data.mtns = m.features.map((f) => ({ name: f.properties.name, ko: f.properties.name_ko, rank: f.properties.rank })).sort((a, b) => a.rank - b.rank);
 }
 async function loadHist(year) {
   if (data.histYear === year) return;
@@ -136,34 +154,53 @@ function graticule() {
 }
 
 // ---------- Places ----------
+// A place shows if it is in one of your groups, or matches a ticked filter.
+// Its icon comes from (first match): your own icon for it, its group, Capitals, Major Cities, by population.
+const isMajor = (p) => p.rank <= 2;
 function placeReasons(p) {
   const L = S.layers.places, r = [];
   if (L.capOn && p.capital) r.push('capital');
+  if (L.majorOn && isMajor(p)) r.push('major city');
   if (L.popOn && p.pop >= L.popMin) r.push('over ' + fmtPop(L.popMin));
-  if (L.majorOn && p.rank <= 2) r.push('major');
   return r;
 }
-function isPick(key) { return S.layers.places.picks.some((x) => x.key === key); }
+const pickOf = (key) => S.layers.places.picks.find((x) => x.key === key);
+const isPick = (key) => !!pickOf(key);
+const groupOf = (pk) => { const G = S.layers.places.groups; return G.find((g) => g.id === pk.group) || G[0]; };
 function placeShown(p) { const L = S.layers.places; return !L.hidden.includes(p.key) && (isPick(p.key) || placeReasons(p).length > 0); }
-function iconFor(p) {
-  const L = S.layers.places, o = S.icons[p.key] || {};
-  const base = p.capital && L.capIcon.on ? L.capIcon : L.icon;
-  return { shape: o.shape || base.shape, color: o.color || base.color, filled: o.filled ?? base.filled, size: o.size || base.size };
+function baseIcon(p) {
+  const L = S.layers.places, pk = pickOf(p.key);
+  if (pk) return groupOf(pk).icon;
+  if (L.capOn && p.capital) return L.capIcon;
+  if (L.majorOn && isMajor(p)) return L.majIcon;
+  return L.icon;
 }
+function iconFor(p) { const o = S.icons[p.key] || {}, b = baseIcon(p); return { shape: o.shape || b.shape, color: o.color || b.color, filled: o.filled ?? b.filled, size: o.size || b.size }; }
 function placeFeatures() {
-  const L = S.layers.places, out = [];
+  const L = S.layers.places, out = [], selKeys = new Set(selItems().filter((s) => s.type === 'place').map((s) => s.key));
   const list = data.places.filter((p) => !isPick(p.key) && placeShown(p));
   const picks = L.picks.filter((p) => !L.hidden.includes(p.key)).map((pk) => data.places.find((p) => p.key === pk.key) || pk);
   for (const p of [...picks, ...list]) {
-    const ic = iconFor(p), lab = S.labels['p:' + p.key] || {}, pick = isPick(p.key);
+    const ic = iconFor(p), lab = S.labels['p:' + p.key] || {}, pk = pickOf(p.key), g = pk && groupOf(pk);
+    const bold = lab.bold ?? (g ? g.bold : p.capital), italic = lab.italic ?? (g ? g.italic : false);
     out.push({ type: 'Feature', properties: {
       key: p.key, name: p.local || p.name, 'name:en': p.name, 'name:ko': p.ko || null, txt: lab.text || null,
-      icon: iconId(ic), isz: ic.size / 12, ts: lab.size || (p.capital ? 14 : 12.5), tf: lab.bold ?? (p.capital || pick) ? (lab.italic ? 'bi' : 'b') : lab.italic ? 'i' : 'r',
-      sort: pick ? -1e12 : -(p.pop || 0), pick: pick ? 1 : 0
+      icon: iconId(ic), isz: ic.size / 12, ts: lab.size || (p.capital || pk ? 14 : 12.5), tf: bold ? (italic ? 'bi' : 'b') : italic ? 'i' : 'r',
+      sort: pk ? -1e12 : -(p.pop || 0), pick: pk ? 1 : 0, sel: selKeys.has(p.key) ? 1 : 0
     }, geometry: { type: 'Point', coordinates: p.at } });
   }
   data.visibleAll = [...picks, ...list];
   return { type: 'FeatureCollection', features: out };
+}
+// OpenStreetMap's own town labels skip any town already shown from your list, whatever the spelling
+// (Natural Earth says "Ürümqi", OpenStreetMap says "Urumqi").
+function morePlacesFilter() {
+  const names = new Set();
+  if (S.layers.places.on) for (const p of data.visibleAll || []) for (const n of [p.name, fold(p.name), p.local, p.ko]) if (n) names.add(n);
+  const list = [...names];
+  const cls = ['in', ['get', 'class'], ['literal', ['city', 'town', 'village']]];
+  if (!list.length) return cls;
+  return ['all', cls, ['!', ['in', ['coalesce', ['get', 'name:en'], ['get', 'name_en'], ['get', 'name'], ''], ['literal', list]]], ['!', ['in', ['coalesce', ['get', 'name'], ''], ['literal', list]]]];
 }
 function fontExpr() { return ['match', ['get', 'tf'], 'b', ['literal', FONT.b], 'bi', ['literal', FONT.b], 'i', ['literal', FONT.i], ['literal', FONT.r]]; }
 
@@ -182,6 +219,20 @@ function lab(group, baseSize, baseFont, intl = false, field = 'name') {
 }
 function notHidden(list, field = 'name') { return list.length ? ['!', ['in', ['coalesce', ['get', field], ''], ['literal', list]]] : true; }
 
+// ---------- Selection (Ctrl+click adds things of the same kind) ----------
+function selItems() { return sel ? [sel, ...selMore] : []; }
+function drawingOf(s) { return s && s.type === 'drawing' ? S.drawings.find((x) => x.id === s.id) : null; }
+// Kinds that can be selected together: unlabelled pins; labelled pins with labelled places; texts; lines; curved lines
+function kindOf(s) {
+  if (!s) return null;
+  if (s.type === 'place') return 'labelled';
+  const d = drawingOf(s); if (!d) return null;
+  if (d.type === 'pin') return d.text ? 'labelled' : 'pin';
+  return d.type;
+}
+const KIND_NAME = { labelled: 'labelled places and pins', pin: 'pins without labels', text: 'texts', line: 'lines', curve: 'curved lines' };
+const sameItem = (a, b) => a.type === b.type && (a.type === 'drawing' ? a.id === b.id : a.key === b.key);
+
 // ---------- Drawings ----------
 function curveCoords(a, b, bend) {
   let [x1, y1] = a, [x2, y2] = b;
@@ -194,37 +245,42 @@ function curveCoords(a, b, bend) {
 }
 function bearing(p, q) { const k = Math.cos(((p[1] + q[1]) / 2) * Math.PI / 180); return (Math.atan2((q[0] - p[0]) * k, q[1] - p[1]) * 180) / Math.PI; }
 function drawingFeatures() {
-  const lines = [], points = [];
+  const lines = [], points = [], selIds = new Set(selItems().filter((s) => s.type === 'drawing').map((s) => s.id));
   for (const d of S.drawings) {
-    const props = { id: d.id, color: d.color, width: d.width, dash: d.dash, sel: sel && sel.type === 'drawing' && sel.id === d.id ? 1 : 0 };
+    const props = { id: d.id, color: d.color, width: d.width, dash: d.dash, sel: selIds.has(d.id) ? 1 : 0 };
     if (d.type === 'line' || d.type === 'curve') {
       const c = curveCoords(d.a, d.b, d.type === 'curve' ? d.bend : 0);
       lines.push({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: c } });
-      const n = c.length;
-      if (d.head === 'end' || d.head === 'both') points.push({ type: 'Feature', properties: { ...props, kind: 'head', rot: bearing(c[n - 2], c[n - 1]), hs: (0.55 + d.width * 0.12) }, geometry: { type: 'Point', coordinates: c[n - 1] } });
-      if (d.head === 'both') points.push({ type: 'Feature', properties: { ...props, kind: 'head', rot: bearing(c[1], c[0]), hs: (0.55 + d.width * 0.12) }, geometry: { type: 'Point', coordinates: c[0] } });
+      const n = c.length, hs = 0.55 + d.width * 0.12;
+      if (d.head === 'end' || d.head === 'both') points.push({ type: 'Feature', properties: { ...props, kind: 'head', rot: bearing(c[n - 2], c[n - 1]), hs }, geometry: { type: 'Point', coordinates: c[n - 1] } });
+      if (d.head === 'start' || d.head === 'both') points.push({ type: 'Feature', properties: { ...props, kind: 'head', rot: bearing(c[1], c[0]), hs }, geometry: { type: 'Point', coordinates: c[0] } });
     } else if (d.type === 'pin') {
-      points.push({ type: 'Feature', properties: { ...props, kind: 'pin', icon: iconId({ shape: d.shape || 'circle', color: d.color, filled: true }), txt: d.text || '', ts: d.size || 13 }, geometry: { type: 'Point', coordinates: d.a } });
+      const bold = d.bold ?? true;
+      points.push({ type: 'Feature', properties: { ...props, kind: 'pin', icon: iconId({ shape: d.shape || 'circle', color: d.color, filled: d.filled ?? true }), isz: (d.isize || 7) / 12, txt: d.text || '', ts: d.size || 13, tf: bold ? (d.italic ? 'bi' : 'b') : d.italic ? 'i' : 'r' }, geometry: { type: 'Point', coordinates: d.a } });
     } else if (d.type === 'text') {
       points.push({ type: 'Feature', properties: { ...props, kind: 'text', txt: d.text || 'Text', ts: d.size || 16, tf: d.bold ? (d.italic ? 'bi' : 'b') : d.italic ? 'i' : 'r' }, geometry: { type: 'Point', coordinates: d.a } });
     }
   }
   if (pending) points.push({ type: 'Feature', properties: { kind: 'pending' }, geometry: { type: 'Point', coordinates: pending } });
+  if (snapAt) points.push({ type: 'Feature', properties: { kind: 'snap' }, geometry: { type: 'Point', coordinates: snapAt } });
   return { lines: { type: 'FeatureCollection', features: lines }, points: { type: 'FeatureCollection', features: points } };
 }
 
-// Borders: a thin solid line over a soft, wide, see-through band (atlas style), or a plain dashed line
-// The band is opaque and drawn under the hill shading, so the relief still shows through it
-// and overlapping pieces of line don't make darker spots.
-function borderBand(add, st, id, src, filter) {
-  add({ id: id + '-band', type: 'line', source: src.source, ...(src.layer ? { 'source-layer': src.layer } : {}), filter, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': st.band, 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 2.5, 6, 6, 10, 10] } });
+// ---------- Line styles for map layers ----------
+// width is the line's width at zoom 6; it gets thinner zoomed out and thicker zoomed in
+const zw = (w) => ['interpolate', ['linear'], ['zoom'], 1, w * 0.55, 6, w, 10, w * 1.55];
+const dashOf = (style) => (style === 'dashed' ? [6, 3] : style === 'dotted' ? [0.1, 3.5] : null);
+function styledLine(add, id, base, cfg, color, extra = {}) {
+  const d = dashOf(cfg.style);
+  add({ id, type: 'line', ...base, layout: { 'line-join': 'round', 'line-cap': cfg.style === 'dotted' ? 'round' : 'butt' }, paint: { 'line-color': color, 'line-width': extra.width || zw(cfg.style === 'dotted' ? cfg.width * 1.5 : cfg.width), ...(d ? { 'line-dasharray': d } : {}), ...(extra.paint || {}) } });
 }
-function borderLine(add, st, id, src, filter, look) {
-  const base = { type: 'line', source: src.source, ...(src.layer ? { 'source-layer': src.layer } : {}), filter };
-  if (look === 'band') add({ id, ...base, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': st.border, 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.5, 6, 0.9, 10, 1.4] } });
-  else add({ id, ...base, layout: { 'line-join': 'round' }, paint: { 'line-color': st.border, 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.6, 6, 1.3, 10, 2], 'line-dasharray': [3, 2] } });
+// The soft band under country borders: opaque and drawn under the hill shading, so the relief
+// still shows through it and overlapping pieces of line don't make darker spots.
+function borderBand(add, st, id, base) {
+  add({ id: id + '-band', type: 'line', ...base, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': st.band, 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 2.5, 6, 6, 10, 10] } });
 }
 const LAND2 = ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1], ['!=', ['get', 'disputed'], 1]];
+
 
 // ---------- The map style, rebuilt from the state on every change ----------
 function buildStyle() {
@@ -239,23 +295,28 @@ function buildStyle() {
     riversLow: { type: 'geojson', data: 'data/rivers_low.json' },
     land: { type: 'geojson', data: 'data/land.json' },
     lakesLow: { type: 'geojson', data: 'data/lakes_low.json' },
-    oceanLow: { type: 'geojson', data: 'data/ocean_low.json' },
+    // The sea for zoomed-out views, cut into 10° squares: one huge "world minus land" shape
+    // was drawn with a stray strip across South America on the globe.
+    oceanLow: { type: 'geojson', data: 'data/ocean_tiles.json' },
     grat: { type: 'geojson', data: graticule() }
   };
   const dr = drawingFeatures();
   sources.drawLines = { type: 'geojson', data: dr.lines };
   sources.drawPoints = { type: 'geojson', data: dr.points };
-  if (L.terrain.three) sources.dem3d = { type: 'raster-dem', tiles: [DEM], tileSize: 256, maxzoom: 14, encoding: 'terrarium' };
-  const past = L.borders.on && L.borders.mode === 'past' && data.hist;
+  if (L.terrain.on && L.terrain.three) sources.dem3d = { type: 'raster-dem', tiles: [DEM], tileSize: 256, maxzoom: 14, encoding: 'terrarium' };
+  const B = L.borders;
+  const past = B.on && B.mode === 'past' && data.hist;
   if (past) { sources.hist = { type: 'geojson', data: data.hist }; sources.histLabels = { type: 'geojson', data: data.histLabels }; }
+  const bColor = B.line.color || st.border;
+  const today = { source: 'omt', 'source-layer': 'boundary' };
 
   // Below zoom 5 the sea comes from Natural Earth (the tile set's world-scale ocean is unreliable);
   // from zoom 5 it comes from the detailed OpenStreetMap water.
   add({ id: 'bg', type: 'background', paint: { 'background-color': st.land } });
   const W = L.water;
   const water = () => {
-    const op = W.seaFloor ? 0.82 : 1;
-    add({ id: 'ocean-low', type: 'fill', source: 'oceanLow', maxzoom: LOWZ, paint: { 'fill-color': st.water, 'fill-opacity': op } });
+    const op = W.on && W.seaFloor ? 0.82 : 1;
+    add({ id: 'ocean-low', type: 'fill', source: 'oceanLow', maxzoom: LOWZ, paint: { 'fill-color': st.water, 'fill-opacity': op, 'fill-antialias': false } });
     add({ id: 'lakes-low', type: 'fill', source: 'lakesLow', maxzoom: LOWZ, paint: { 'fill-color': st.water, 'fill-opacity': op } });
     add({ id: 'water', type: 'fill', source: 'omt', 'source-layer': 'water', minzoom: LOWZ, filter: ['!=', ['get', 'brunnel'], 'tunnel'], paint: { 'fill-color': st.water, 'fill-opacity': op } });
     if (st.coast) { add({ id: 'coast-low', type: 'line', source: 'land', maxzoom: LOWZ, paint: { 'line-color': '#333', 'line-width': 0.7 } }); add({ id: 'coast', type: 'line', source: 'omt', 'source-layer': 'water', minzoom: LOWZ, paint: { 'line-color': '#333', 'line-width': 0.7 } }); }
@@ -263,37 +324,44 @@ function buildStyle() {
   if (L.terrain.on && L.terrain.colors) add({ id: 'relief', type: 'color-relief', source: 'dem', paint: { 'color-relief-opacity': 0.85, 'color-relief-color': ['interpolate', ['linear'], ['elevation'], -100, 'rgba(0,0,0,0)', 0, '#A9C98F', 200, '#CAD99B', 500, '#E9E0A7', 1000, '#DDBE8A', 2000, '#BE916A', 3000, '#9F7D69', 4500, '#E4E1DC', 6000, '#FFFFFF'] } });
   if (L.cover.on) {
     const cls = [L.cover.wood && 'wood', L.cover.wood && 'forest', L.cover.ice && 'ice', L.cover.ice && 'glacier', L.cover.sand && 'sand'].filter(Boolean);
-    if (cls.length) add({ id: 'cover', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['in', ['get', 'class'], ['literal', cls]], paint: { 'fill-color': ['match', ['get', 'class'], ['wood', 'forest'], st.wood, ['ice', 'glacier'], st.ice, st.sand], 'fill-opacity': S.style === 'outline' ? 0 : 0.9 } });
+    if (cls.length) add({ id: 'cover', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['in', ['get', 'class'], ['literal', cls]], paint: { 'fill-color': ['match', ['get', 'class'], ['wood', 'forest'], st.wood, ['ice', 'glacier'], st.ice, st.sand], 'fill-opacity': S.style === 'outline' ? 0 : 1 } });
   }
-  if (W.seaFloor) water(); // sea drawn under the shading, so the sea floor shows
-  if (L.borders.on && L.borders.look === 'band') {
-    if (L.borders.mode === 'today') borderBand(add, st, 'borders', { source: 'omt', layer: 'boundary' }, LAND2);
-    else if (past) borderBand(add, st, 'hist-line', { source: 'hist' }, true);
+  if (W.on && W.seaFloor) water(); // sea drawn under the shading, so the sea floor shows
+  if (B.on && B.countries && B.line.style === 'band') {
+    if (B.mode === 'today') borderBand(add, st, 'borders', { ...today, filter: LAND2 });
+    else if (past) borderBand(add, st, 'hist-line', { source: 'hist' });
   }
   if (L.terrain.on && L.terrain.shade > 0) add({ id: 'shade', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': L.terrain.shade, 'hillshade-shadow-color': '#4A4237', 'hillshade-highlight-color': '#FFFFFF', 'hillshade-accent-color': '#5A5045' } });
   if (past) {
-    if (L.borders.fill) add({ id: 'hist-fill', type: 'fill', source: 'hist', paint: { 'fill-color': ['coalesce', ['get', 'color'], 'rgba(0,0,0,0)'], 'fill-opacity': st.histAlpha * (L.terrain.on && L.terrain.colors ? 0.5 : 1) } });
-    borderLine(add, st, 'hist-line', { source: 'hist' }, true, L.borders.look);
+    if (B.fill) add({ id: 'hist-fill', type: 'fill', source: 'hist', paint: { 'fill-color': ['coalesce', ['get', 'color'], 'rgba(0,0,0,0)'], 'fill-opacity': st.histAlpha * (L.terrain.on && L.terrain.colors ? 0.5 : 1) } });
+    if (B.countries) styledLine(add, 'hist-line', { source: 'hist' }, B.line, bColor);
   }
-  if (L.mountains.on && L.mountains.areas) add({ id: 'mtn-area', type: 'fill', source: 'mtnAreas', paint: { 'fill-color': st.mtn, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 2, 0.12, 7, 0.05] } });
+  const M = L.mountains;
+  const mtnFilter = ['all', notHidden([...M.hidden, ...lab('m', 12, 'i').hidden]), M.onlyChosen ? ['in', ['coalesce', ['get', 'name'], ''], ['literal', M.chosen]] : true];
+  if (M.on && M.areas) add({ id: 'mtn-area', type: 'fill', source: 'mtnAreas', filter: mtnFilter, paint: { 'fill-color': st.mtn, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 2, 0.12, 7, 0.05] } });
   // Normally the sea goes above the shading and past borders, so the sea is flat and old coastlines disappear
-  if (!W.seaFloor) water();
+  if (!(W.on && W.seaFloor)) water();
   const rl = lab('r', 11.5, 'i');
   const riverFilter = ['all', notHidden([...W.hidden, ...rl.hidden]), W.onlyChosen ? ['in', ['coalesce', ['get', 'name'], ''], ['literal', W.chosen]] : true];
+  const rColor = W.line.color || st.river, rk = W.line.width / 1.1;
   if (W.on && W.rivers) {
-    add({ id: 'rivers-low', type: 'line', source: 'riversLow', maxzoom: 5, filter: ['all', riverFilter, ['<=', ['get', 'rank'], 7]], paint: { 'line-color': st.river, 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.5, 5, 1.2] } });
+    styledLine(add, 'rivers-low', { source: 'riversLow', maxzoom: 5, filter: ['all', riverFilter, ['<=', ['get', 'rank'], 7]] }, W.line, rColor, { width: ['interpolate', ['linear'], ['zoom'], 1, 0.5 * rk, 5, 1.2 * rk] });
     const cls = W.small ? ['river', 'canal', 'stream'] : ['river', 'canal'];
-    add({ id: 'rivers', type: 'line', source: 'omt', 'source-layer': 'waterway', minzoom: 5, filter: ['all', ['in', ['get', 'class'], ['literal', cls]], ['!=', ['get', 'brunnel'], 'tunnel'], riverFilter], paint: { 'line-color': st.river, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, ['match', ['get', 'class'], 'river', 1.1, 0.5], 10, ['match', ['get', 'class'], 'river', 2.2, 0.9], 14, ['match', ['get', 'class'], 'river', 4, 1.5]] } });
+    styledLine(add, 'rivers', { source: 'omt', 'source-layer': 'waterway', minzoom: 5, filter: ['all', ['in', ['get', 'class'], ['literal', cls]], ['!=', ['get', 'brunnel'], 'tunnel'], riverFilter] }, W.line, rColor,
+      { width: ['interpolate', ['linear'], ['zoom'], 5, ['match', ['get', 'class'], 'river', 1.1 * rk, 0.5 * rk], 10, ['match', ['get', 'class'], 'river', 2.2 * rk, 0.9 * rk], 14, ['match', ['get', 'class'], 'river', 4 * rk, 1.5 * rk]] });
   }
   if (L.roads.on) {
-    const R = L.roads, cls = [R.motorways && 'motorway', R.motorways && 'trunk', R.main && 'primary', R.main && 'secondary'].filter(Boolean);
-    if (cls.length) add({ id: 'roads', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['all', ['in', ['get', 'class'], ['literal', cls]], ['!=', ['get', 'ramp'], 1]], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': st.road, 'line-width': ['interpolate', ['linear'], ['zoom'], 4, ['match', ['get', 'class'], ['motorway', 'trunk'], 0.8, 0.4], 10, ['match', ['get', 'class'], ['motorway', 'trunk'], 2.4, 1.2], 14, ['match', ['get', 'class'], ['motorway', 'trunk'], 5, 3]] } });
+    const R = L.roads, cls = [R.motorways && 'motorway', R.motorways && 'trunk', R.main && 'primary', R.main && 'secondary'].filter(Boolean), k = R.line.width / 1.4;
+    if (cls.length) styledLine(add, 'roads', { source: 'omt', 'source-layer': 'transportation', filter: ['all', ['in', ['get', 'class'], ['literal', cls]], ['!=', ['get', 'ramp'], 1]] }, R.line, R.line.color || st.road,
+      { width: ['interpolate', ['linear'], ['zoom'], 4, ['match', ['get', 'class'], ['motorway', 'trunk'], 0.8 * k, 0.4 * k], 10, ['match', ['get', 'class'], ['motorway', 'trunk'], 2.4 * k, 1.2 * k], 14, ['match', ['get', 'class'], ['motorway', 'trunk'], 5 * k, 3 * k]] });
     if (R.rail) add({ id: 'rail', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['all', ['==', ['get', 'class'], 'rail'], ['!', ['has', 'service']]], paint: { 'line-color': st.rail, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.6, 12, 1.6], 'line-dasharray': [4, 2] } });
   }
-  if (L.borders.on && L.borders.mode === 'today') {
-    borderLine(add, st, 'borders', { source: 'omt', layer: 'boundary' }, LAND2, L.borders.look);
-    add({ id: 'borders-disputed', type: 'line', source: 'omt', 'source-layer': 'boundary', filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1], ['==', ['get', 'disputed'], 1]], paint: { 'line-color': st.border, 'line-width': 1, 'line-dasharray': [2, 2] } });
-    if (L.borders.provinces) add({ id: 'provinces', type: 'line', source: 'omt', 'source-layer': 'boundary', filter: ['all', ['==', ['get', 'admin_level'], 4], ['!=', ['get', 'maritime'], 1]], paint: { 'line-color': st.border, 'line-opacity': 0.6, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.4, 10, 1.2], 'line-dasharray': [3, 2] } });
+  if (B.on && B.mode === 'today') {
+    if (B.provinces) styledLine(add, 'provinces', { ...today, filter: ['all', ['==', ['get', 'admin_level'], 4], ['!=', ['get', 'maritime'], 1]] }, B.provLine, B.provLine.color || st.border, { paint: { 'line-opacity': B.provLine.color ? 1 : 0.7 } });
+    if (B.countries) {
+      styledLine(add, 'borders', { ...today, filter: LAND2 }, B.line, bColor);
+      add({ id: 'borders-disputed', type: 'line', ...today, filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1], ['==', ['get', 'disputed'], 1]], paint: { 'line-color': bColor, 'line-width': zw(B.line.width), 'line-dasharray': [2, 2] } });
+    }
   }
   if (S.grat) add({ id: 'grat', type: 'line', source: 'grat', paint: { 'line-color': '#7A8A93', 'line-opacity': 0.45, 'line-width': ['case', ['==', ['get', 'eq'], true], 1.1, 0.6] } });
 
@@ -305,30 +373,33 @@ function buildStyle() {
     seaLayer = ({ id: 'sea-names', type: 'symbol', source: 'omt', 'source-layer': 'water_name', filter: ['all', ['in', ['get', 'class'], ['literal', ['ocean', 'sea', 'bay', 'strait', 'lake']]], notHidden(l.hidden)], layout: { 'text-field': l.text, 'text-font': l.font, 'text-size': l.size, 'text-letter-spacing': 0.08, 'text-max-width': 8 }, paint: { 'text-color': ['match', ['get', 'class'], 'lake', st.river, st.sea], ...halo } });
   }
   if (W.on && W.rivers && W.riverNames) {
-    add({ id: 'river-names', type: 'symbol', source: 'omt', 'source-layer': 'waterway', minzoom: 5, filter: ['all', ['==', ['get', 'class'], 'river'], riverFilter], layout: { 'text-field': rl.text, 'text-font': rl.font, 'text-size': rl.size, 'symbol-placement': 'line', 'text-letter-spacing': 0.05, 'symbol-spacing': 400 }, paint: { 'text-color': st.river, ...halo } });
-    add({ id: 'river-names-low', type: 'symbol', source: 'riversLow', maxzoom: 5, filter: ['all', riverFilter, ['<=', ['get', 'rank'], 4]], layout: { 'text-field': rl.text, 'text-font': rl.font, 'text-size': rl.size, 'symbol-placement': 'line', 'symbol-spacing': 500 }, paint: { 'text-color': st.river, ...halo } });
+    add({ id: 'river-names', type: 'symbol', source: 'omt', 'source-layer': 'waterway', minzoom: 5, filter: ['all', ['==', ['get', 'class'], 'river'], riverFilter], layout: { 'text-field': rl.text, 'text-font': rl.font, 'text-size': rl.size, 'symbol-placement': 'line', 'text-letter-spacing': 0.05, 'symbol-spacing': 400 }, paint: { 'text-color': rColor, ...halo } });
+    add({ id: 'river-names-low', type: 'symbol', source: 'riversLow', maxzoom: 5, filter: ['all', riverFilter, ['<=', ['get', 'rank'], 4]], layout: { 'text-field': rl.text, 'text-font': rl.font, 'text-size': rl.size, 'symbol-placement': 'line', 'symbol-spacing': 500 }, paint: { 'text-color': rColor, ...halo } });
   }
-  if (L.mountains.on && L.mountains.names) {
+  if (M.on && M.names) {
     const l = lab('m', 12, 'i');
-    add({ id: 'mtn-names', type: 'symbol', source: 'mtnLabels', filter: notHidden([...L.mountains.hidden, ...l.hidden]), layout: { 'text-field': ['case', ['==', S.lang, 'ko'], ['coalesce', ['get', 'name_ko'], ['get', 'name']], ['get', 'name']], 'text-font': l.font, 'text-size': l.size, 'text-letter-spacing': 0.12, 'text-transform': 'uppercase', 'symbol-sort-key': ['get', 'rank'], 'text-max-width': 9 }, paint: { 'text-color': st.mtn, ...halo } });
+    add({ id: 'mtn-names', type: 'symbol', source: 'mtnLabels', filter: mtnFilter, layout: { 'text-field': ['case', ['==', S.lang, 'ko'], ['coalesce', ['get', 'name_ko'], ['get', 'name']], ['get', 'name']], 'text-font': l.font, 'text-size': l.size, 'text-letter-spacing': 0.12, 'text-transform': 'uppercase', 'symbol-sort-key': ['get', 'rank'], 'text-max-width': 9 }, paint: { 'text-color': st.mtn, ...halo } });
     // Custom texts for mountain labels
     const custom = Object.entries(S.labels).filter(([k, v]) => k.startsWith('m:') && v.text);
     if (custom.length) layers[layers.length - 1].layout['text-field'] = ['match', ['get', 'name'], ...custom.flatMap(([k, v]) => [k.slice(2), v.text]), layers[layers.length - 1].layout['text-field']];
   }
-  if (L.mountains.on && L.mountains.peaks) add({ id: 'peaks', type: 'symbol', source: 'omt', 'source-layer': 'mountain_peak', filter: ['==', ['get', 'class'], 'peak'], layout: { 'text-field': ['case', ['has', 'ele'], ['format', nameExpr(), {}, '\n', {}, ['concat', ['to-string', ['get', 'ele']], ' m'], { 'font-scale': 0.8 }], nameExpr()], 'text-font': ['literal', FONT.r], 'text-size': 11, 'text-offset': [0, 0.6], 'text-anchor': 'top', 'icon-image': iconId({ shape: 'triangle', color: st.mtn, filled: true }), 'icon-size': 0.4, 'symbol-sort-key': ['get', 'rank'] }, paint: { 'text-color': st.mtn, ...halo } });
-  if (L.borders.on && L.borders.names) {
-    if (past) {
+  if (M.on && M.peaks) add({ id: 'peaks', type: 'symbol', source: 'omt', 'source-layer': 'mountain_peak', filter: ['==', ['get', 'class'], 'peak'], layout: { 'text-field': ['case', ['has', 'ele'], ['format', nameExpr(), {}, '\n', {}, ['concat', ['to-string', ['get', 'ele']], ' m'], { 'font-scale': 0.8 }], nameExpr()], 'text-font': ['literal', FONT.r], 'text-size': 11, 'text-offset': [0, 0.6], 'text-anchor': 'top', 'icon-image': iconId({ shape: 'triangle', color: st.mtn, filled: true }), 'icon-size': 0.4, 'symbol-sort-key': ['get', 'rank'] }, paint: { 'text-color': st.mtn, ...halo } });
+  if (B.on) {
+    if (past && B.countries && B.names) {
       const l = lab('c', ['interpolate', ['linear'], ['zoom'], 1, 10, 6, 15], 'r', true);
       add({ id: 'hist-names', type: 'symbol', source: 'histLabels', filter: notHidden(l.hidden), layout: { 'text-field': l.text, 'text-font': l.font, 'text-size': 12, 'text-transform': 'uppercase', 'text-letter-spacing': 0.12, 'text-max-width': 8, 'symbol-sort-key': ['-', 0, ['get', 'area']] }, paint: { 'text-color': '#6B4A3A', ...halo } });
       if (Object.keys(S.labels).some((k) => k.startsWith('c:') && S.labels[k].size)) layers[layers.length - 1].layout['text-size'] = l.size;
-    } else if (L.borders.mode === 'today') {
-      const l = lab('c', 12.5, 'r');
-      add({ id: 'country-names', type: 'symbol', source: 'omt', 'source-layer': 'place', filter: ['all', ['==', ['get', 'class'], 'country'], notHidden(l.hidden)], layout: { 'text-field': l.text, 'text-font': l.font, 'text-size': l.size, 'text-transform': 'uppercase', 'text-letter-spacing': 0.12, 'text-max-width': 8, 'symbol-sort-key': ['get', 'rank'] }, paint: { 'text-color': '#6B4A3A', ...halo } });
-      if (L.borders.provinces) add({ id: 'province-names', type: 'symbol', source: 'omt', 'source-layer': 'place', minzoom: 4, filter: ['==', ['get', 'class'], 'state'], layout: { 'text-field': nameExpr(), 'text-font': ['literal', FONT.i], 'text-size': 11, 'text-max-width': 8 }, paint: { 'text-color': '#8A7468', ...halo } });
+    } else if (B.mode === 'today') {
+      if (B.countries && B.names) {
+        const l = lab('c', 12.5, 'r');
+        add({ id: 'country-names', type: 'symbol', source: 'omt', 'source-layer': 'place', filter: ['all', ['==', ['get', 'class'], 'country'], notHidden(l.hidden)], layout: { 'text-field': l.text, 'text-font': l.font, 'text-size': l.size, 'text-transform': 'uppercase', 'text-letter-spacing': 0.12, 'text-max-width': 8, 'symbol-sort-key': ['get', 'rank'] }, paint: { 'text-color': '#6B4A3A', ...halo } });
+      }
+      if (B.provinces && B.provNames) add({ id: 'province-names', type: 'symbol', source: 'omt', 'source-layer': 'place', minzoom: 3, filter: ['==', ['get', 'class'], 'state'], layout: { 'text-field': nameExpr(), 'text-font': ['literal', FONT.i], 'text-size': 11, 'text-max-width': 8 }, paint: { 'text-color': '#8A7468', ...halo } });
     }
   }
-  if (L.places.on && L.places.more) add({ id: 'more-places', type: 'symbol', source: 'omt', 'source-layer': 'place', minzoom: 5, filter: ['in', ['get', 'class'], ['literal', ['city', 'town', 'village']]], layout: { 'text-field': nameExpr(), 'text-font': ['literal', FONT.r], 'text-size': ['match', ['get', 'class'], 'city', 12, 'town', 11, 10], 'symbol-sort-key': ['get', 'rank'], 'icon-image': iconId({ shape: 'circle', color: '#5B6660', filled: true }), 'icon-size': 0.28, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.5 }, paint: { 'text-color': '#45504A' } });
+  if (L.places.on && L.places.more) add({ id: 'more-places', type: 'symbol', source: 'omt', 'source-layer': 'place', minzoom: 5, filter: morePlacesFilter(), layout: { 'text-field': nameExpr(), 'text-font': ['literal', FONT.r], 'text-size': ['match', ['get', 'class'], 'city', 12, 'town', 11, 10], 'symbol-sort-key': ['get', 'rank'], 'icon-image': iconId({ shape: 'circle', color: '#5B6660', filled: true }), 'icon-size': 0.28, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.5 }, paint: { 'text-color': '#45504A' } });
   if (L.places.on) {
+    add({ id: 'sel-places', type: 'circle', source: 'places', filter: ['==', ['get', 'sel'], 1], paint: { 'circle-radius': 12, 'circle-color': 'rgba(21,128,61,0.15)', 'circle-stroke-color': '#15803D', 'circle-stroke-width': 2 } });
     const text = ['coalesce', ['get', 'txt'], nameExpr()];
     const base = { 'text-field': text, 'text-font': fontExpr(), 'text-size': ['get', 'ts'], 'icon-image': ['get', 'icon'], 'icon-size': ['get', 'isz'], 'icon-allow-overlap': true, 'text-variable-anchor': ['left', 'right', 'top', 'bottom', 'top-left', 'bottom-left'], 'text-radial-offset': 0.65, 'text-justify': 'auto', 'symbol-sort-key': ['get', 'sort'] };
     add({ id: 'places', type: 'symbol', source: 'places', filter: ['==', ['get', 'pick'], 0], layout: { ...base, 'text-optional': true }, paint: { 'text-color': st.ink } });
@@ -341,13 +412,15 @@ function buildStyle() {
     add({ id: 'draw-' + dash, type: 'line', source: 'drawLines', filter: ['==', ['get', 'dash'], dash], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'width'], ...(arr ? { 'line-dasharray': arr } : {}) } });
   }
   add({ id: 'draw-sel', type: 'line', source: 'drawLines', filter: ['==', ['get', 'sel'], 1], paint: { 'line-color': '#15803D', 'line-width': ['+', ['get', 'width'], 6], 'line-opacity': 0.25 } });
+  add({ id: 'draw-sel-pt', type: 'circle', source: 'drawPoints', filter: ['all', ['==', ['get', 'sel'], 1], ['in', ['get', 'kind'], ['literal', ['pin', 'text']]]], paint: { 'circle-radius': 13, 'circle-color': 'rgba(21,128,61,0.15)', 'circle-stroke-color': '#15803D', 'circle-stroke-width': 2 } });
   add({ id: 'draw-heads', type: 'symbol', source: 'drawPoints', filter: ['==', ['get', 'kind'], 'head'], layout: { 'icon-image': 'arrowhead', 'icon-size': ['get', 'hs'], 'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true }, paint: { 'icon-color': ['get', 'color'] } });
-  add({ id: 'draw-pins', type: 'symbol', source: 'drawPoints', filter: ['==', ['get', 'kind'], 'pin'], layout: { 'icon-image': ['get', 'icon'], 'icon-size': 0.6, 'icon-allow-overlap': true, 'text-field': ['get', 'txt'], 'text-font': ['literal', FONT.b], 'text-size': ['get', 'ts'], 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-allow-overlap': true }, paint: { 'text-color': ['get', 'color'] } });
+  add({ id: 'draw-pins', type: 'symbol', source: 'drawPoints', filter: ['==', ['get', 'kind'], 'pin'], layout: { 'icon-image': ['get', 'icon'], 'icon-size': ['get', 'isz'], 'icon-allow-overlap': true, 'text-field': ['get', 'txt'], 'text-font': fontExpr(), 'text-size': ['get', 'ts'], 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-allow-overlap': true }, paint: { 'text-color': ['get', 'color'] } });
   add({ id: 'draw-text', type: 'symbol', source: 'drawPoints', filter: ['==', ['get', 'kind'], 'text'], layout: { 'text-field': ['get', 'txt'], 'text-font': fontExpr(), 'text-size': ['get', 'ts'], 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-max-width': 14 }, paint: { 'text-color': ['get', 'color'] } });
   add({ id: 'draw-pending', type: 'circle', source: 'drawPoints', filter: ['==', ['get', 'kind'], 'pending'], paint: { 'circle-radius': 5, 'circle-color': '#15803D', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
+  add({ id: 'draw-snap', type: 'circle', source: 'drawPoints', filter: ['==', ['get', 'kind'], 'snap'], paint: { 'circle-radius': 11, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#15803D', 'circle-stroke-width': 2.5 } });
 
   const style = { version: 8, glyphs: GLYPHS, projection: { type: 'globe' }, sources, layers };
-  if (L.terrain.three) style.terrain = { source: 'dem3d', exaggeration: L.terrain.exag };
+  if (L.terrain.on && L.terrain.three) style.terrain = { source: 'dem3d', exaggeration: L.terrain.exag };
   return style;
 }
 
@@ -359,7 +432,11 @@ const map = new maplibregl.Map({
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
-map.once('load', () => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
+map.once('load', () => {
+  document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+  const c = document.querySelector('.maplibregl-ctrl-compass');
+  if (c) { c.title = 'Compass: the red tip points north. Click to face north again; drag to turn or tilt.'; c.setAttribute('aria-label', c.title); }
+});
 map.setMissingStyleImageResolver((id) => {
   if (map.hasImage(id)) return;
   if (id.startsWith('ic|')) map.addImage(id, makeIcon(id), { pixelRatio: 2 });
@@ -376,24 +453,36 @@ function refreshData() {
   const dr = drawingFeatures();
   const set = (id, d) => { const s = map.getSource(id); if (s) s.setData(d); };
   set('drawLines', dr.lines); set('drawPoints', dr.points); set('places', placeFeatures());
+  if (map.getLayer('more-places')) map.setFilter('more-places', morePlacesFilter());
   afterChange();
 }
 function afterChange() { renderOverlay(); updateVisible(); }
 
 // ---------- Title, legend, sources line ----------
+// Each legend item: { label, kind: line | swatch | grad | icon, ... }
 function legendItems() {
-  const st = STYLES[S.style], L = S.layers, out = [];
-  if (L.borders.on) out.push([L.borders.look === 'band' ? `<i style="border-top:1px solid ${st.border};height:0;box-shadow:0 0 0 3px ${st.band}"></i>` : `<i style="border-top:2px dashed ${st.border};height:0"></i>`, L.borders.mode === 'past' ? 'Border, ' + yearText(L.borders.year) : 'Country border']);
-  if (L.water.on && L.water.rivers) out.push([`<i style="border-top:2px solid ${st.river};height:0"></i>`, 'River']);
-  if (L.roads.on && (L.roads.motorways || L.roads.main)) out.push([`<i style="border-top:2px solid ${st.road};height:0"></i>`, 'Highway']);
-  if (L.roads.on && L.roads.rail) out.push([`<i style="border-top:2px dashed ${st.rail};height:0"></i>`, 'Railway']);
-  if (L.mountains.on && L.mountains.areas) out.push([`<i class="legendswatch" style="background:${st.mtn};opacity:.3"></i>`, 'Mountain range']);
-  if (L.terrain.on && L.terrain.colors) out.push([`<i class="legendswatch" style="background:linear-gradient(90deg,#A9C98F,#E9E0A7,#BE916A,#E4E1DC)"></i>`, 'Low to high ground']);
-  if (L.places.on) {
-    if (L.places.capIcon.on && L.places.capOn) out.push([shapeSvg(L.places.capIcon.shape, L.places.capIcon.color, L.places.capIcon.filled), 'Capital']);
-    out.push([shapeSvg(L.places.icon.shape, L.places.icon.color, L.places.icon.filled), 'City']);
+  const st = STYLES[S.style], L = S.layers, B = L.borders, out = [];
+  if (B.on && B.countries) out.push({ kind: 'line', v: { ...B.line, color: B.line.color || st.border }, label: B.mode === 'past' ? 'Border, ' + yearText(B.year) : 'Country border' });
+  if (B.on && B.mode === 'today' && B.provinces) out.push({ kind: 'line', v: { ...B.provLine, color: B.provLine.color || st.border }, label: 'Province or state border' });
+  if (L.water.on && L.water.rivers) out.push({ kind: 'line', v: { ...L.water.line, color: L.water.line.color || st.river }, label: 'River' });
+  if (L.roads.on && (L.roads.motorways || L.roads.main)) out.push({ kind: 'line', v: { ...L.roads.line, color: L.roads.line.color || st.road }, label: 'Highway' });
+  if (L.roads.on && L.roads.rail) out.push({ kind: 'line', v: { color: st.rail, style: 'dashed', width: 1.4 }, label: 'Railway' });
+  if (L.mountains.on && L.mountains.areas) out.push({ kind: 'swatch', color: st.mtn, alpha: 0.3, label: 'Mountain range' });
+  if (L.terrain.on && L.terrain.colors) out.push({ kind: 'grad', label: 'Low to high ground' });
+  const P = L.places;
+  if (P.on) {
+    for (const g of P.groups) if (P.picks.some((pk) => groupOf(pk) === g && !P.hidden.includes(pk.key))) out.push({ kind: 'icon', ic: g.icon, label: g.name || 'Places' });
+    if (P.capOn) out.push({ kind: 'icon', ic: P.capIcon, label: 'Capital' });
+    if (P.majorOn) out.push({ kind: 'icon', ic: P.majIcon, label: 'Major city' });
+    if (P.popOn) out.push({ kind: 'icon', ic: P.icon, label: 'City over ' + fmtPop(P.popMin) });
   }
   return out;
+}
+function legendHtml(it) {
+  if (it.kind === 'line') return lineSvg(it.v, 26, 12);
+  if (it.kind === 'swatch') return `<i class="legendswatch" style="background:${it.color};opacity:${it.alpha}"></i>`;
+  if (it.kind === 'grad') return `<i class="legendswatch" style="background:linear-gradient(90deg,#A9C98F,#E9E0A7,#BE916A,#E4E1DC)"></i>`;
+  return shapeSvg(it.ic.shape, it.ic.color, it.ic.filled, 16);
 }
 function sourcesText() {
   const L = S.layers, parts = ['Map data © OpenStreetMap contributors, OpenMapTiles, Natural Earth'];
@@ -403,60 +492,168 @@ function sourcesText() {
 }
 function renderOverlay() {
   $('mapTitle').textContent = S.title;
-  $('legend').innerHTML = S.legend ? legendItems().map(([i, t]) => `<div>${i}<span>${esc(t)}</span></div>`).join('') : '';
+  $('legend').innerHTML = S.legend ? legendItems().map((it) => `<div>${legendHtml(it)}<span>${esc(it.label)}</span></div>`).join('') : '';
   $('credits').textContent = S.sources ? sourcesText() : '';
 }
 
+// ---------- Pop-up editors for lines and icons ----------
+const pop = Object.assign(document.createElement('div'), { className: 'pop', id: 'pop', hidden: true });
+pop.setAttribute('role', 'dialog');
+document.body.append(pop);
+let popCtx = null;
+function closePop() { pop.hidden = true; popCtx = null; }
+function addColour(c) {
+  c = c.toUpperCase(); if (S.palette.includes(c)) return c;
+  S.palette[1 + (S.palMem % 4)] = c; S.palMem++; return c;
+}
+function swatchesHtml(cur) {
+  const custom = /^#[0-9a-f]{6}$/i.test(cur || '') && !S.palette.includes(cur.toUpperCase()) ? cur : '#7E22CE';
+  return `<div class="iconrow">${S.palette.map((c) => `<button class="swatch ${(cur || '').toUpperCase() === c ? 'on' : ''}" data-pc="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}
+    <label class="addc" title="Add your own colour. It replaces red, then green, blue and white.">+<input type="color" data-pcustom value="${custom}" aria-label="Add your own colour"></label></div>`;
+}
+const HEADS = ['start', 'end', 'both', 'none'];
+const HEAD_NAME = { start: 'Arrow at the start', end: 'Arrow at the end', both: 'Arrows at both ends', none: 'No arrow' };
+const STYLE_NAME = { band: 'Line with soft band', solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted' };
+// ctx: { kind: 'line'|'icon', title, get(), set(patch, final), styles, min, max, bend, arrows }
+function openPop(anchor, ctx) { popCtx = ctx; ctx.rect = anchor.getBoundingClientRect(); renderPop(); }
+function renderPop() {
+  const c = popCtx, v = c.get();
+  let h = `<div class="pophead"><b>${esc(c.title)}</b><button class="x" data-px aria-label="Close">×</button></div>`;
+  if (c.kind === 'line') {
+    h += `<div class="plbl">Colour</div>${swatchesHtml(v.color)}
+      <div class="plbl">Style</div><div class="iconrow">${c.styles.map((s) => `<button class="iconbtn wide ${v.style === s ? 'on' : ''}" data-ps="${s}" title="${STYLE_NAME[s]}" aria-label="${STYLE_NAME[s]}">${lineSvg({ ...v, style: s, head: null, width: 1.6 }, 40, 14)}</button>`).join('')}</div>
+      <div class="plbl">Width</div><div class="numslider"><input type="range" data-pn="width" min="${c.min}" max="${c.max}" step="0.1" value="${v.width}"><input type="number" data-pn="width" min="${c.min}" max="${c.max}" step="0.1" value="${v.width}" aria-label="Width"></div>`;
+    if (c.bend) h += `<div class="plbl">Bend</div><div class="numslider"><input type="range" data-pn="bend" min="-80" max="80" step="1" value="${Math.round(v.bend * 100)}"><input type="number" data-pn="bend" min="-80" max="80" step="1" value="${Math.round(v.bend * 100)}" aria-label="Bend"></div>`;
+    if (c.arrows) h += `<div class="plbl">Arrows (click to change)</div><button class="chip arrowbtn" data-ph title="Cycles: start, end, both, none">${lineSvg({ ...v, style: 'solid', width: 2 }, 52, 16)}<span>${HEAD_NAME[v.head || 'none']}</span></button>`;
+    h += `<div class="pprev">${lineSvg(v, 220, 34, !!c.bend)}</div>`;
+  } else {
+    h += `<div class="plbl">Shape</div><div class="iconrow">${SHAPES.map((s) => `<button class="iconbtn ${v.shape === s ? 'on' : ''}" data-pshape="${s}" aria-label="${s}">${shapeSvg(s, v.color, v.filled)}</button>`).join('')}</div>
+      ${c.noFill ? '' : `<div class="plbl">Fill</div><div class="row"><button class="chip ${v.filled ? 'on' : ''}" data-pfill="1">Filled</button><button class="chip ${!v.filled ? 'on' : ''}" data-pfill="0">Outline</button></div>`}
+      <div class="plbl">Colour</div>${swatchesHtml(v.color)}
+      <div class="plbl">Size</div><div class="numslider"><input type="range" data-pn="size" min="2" max="16" step="1" value="${v.size}"><input type="number" data-pn="size" min="2" max="16" step="1" value="${v.size}" aria-label="Size"></div>`;
+    if (c.text) h += `<div class="plbl">Label text</div><div class="row"><button class="chip ${v.bold ? 'on' : ''}" data-pbold><b>B</b> Bold</button><button class="chip ${v.italic ? 'on' : ''}" data-pitalic><i>I</i> Italic</button></div>`;
+    h += `<div class="pprev">${shapeSvg(v.shape, v.color, v.filled, Math.round(14 + v.size * 2))}</div>`;
+  }
+  pop.innerHTML = h; pop.hidden = false;
+  const r = c.rect, w = pop.offsetWidth, ph = pop.offsetHeight;
+  let x = r.right + 8; if (x + w > innerWidth - 8) x = Math.max(8, r.left - w - 8);
+  pop.style.left = x + 'px'; pop.style.top = Math.max(8, Math.min(r.top - 8, innerHeight - ph - 8)) + 'px';
+  const commit = (patch) => { c.set(patch, true); renderPop(); };
+  pop.querySelector('[data-px]').onclick = closePop;
+  pop.querySelectorAll('[data-pc]').forEach((b) => (b.onclick = () => commit({ color: b.dataset.pc })));
+  pop.querySelector('[data-pcustom]').onchange = (e) => commit({ color: addColour(e.target.value) });
+  pop.querySelectorAll('[data-ps]').forEach((b) => (b.onclick = () => commit({ style: b.dataset.ps })));
+  pop.querySelectorAll('[data-pshape]').forEach((b) => (b.onclick = () => commit({ shape: b.dataset.pshape })));
+  pop.querySelectorAll('[data-pfill]').forEach((b) => (b.onclick = () => commit({ filled: b.dataset.pfill === '1' })));
+  const hb = pop.querySelector('[data-ph]'); if (hb) hb.onclick = () => commit({ head: HEADS[(HEADS.indexOf(v.head || 'none') + 1) % 4] });
+  const bb = pop.querySelector('[data-pbold]'); if (bb) bb.onclick = () => commit({ bold: !v.bold });
+  const ib = pop.querySelector('[data-pitalic]'); if (ib) ib.onclick = () => commit({ italic: !v.italic });
+  pop.querySelectorAll('[data-pn]').forEach((inp) => {
+    const f = inp.dataset.pn, val = () => { const n = +inp.value; return f === 'bend' ? n / 100 : n; };
+    inp.oninput = () => {
+      if (inp.value === '' || !isFinite(+inp.value)) return;
+      pop.querySelectorAll(`[data-pn="${f}"]`).forEach((o) => { if (o !== inp) o.value = inp.value; });
+      c.set({ [f]: val() }, false);
+      const pv = pop.querySelector('.pprev'), nv = c.get();
+      pv.innerHTML = c.kind === 'line' ? lineSvg(nv, 220, 34, !!c.bend) : shapeSvg(nv.shape, nv.color, nv.filled, Math.round(14 + nv.size * 2));
+    };
+    inp.onchange = () => { if (isFinite(+inp.value) && inp.value !== '') c.set({ [f]: Math.min(+inp.max * (f === 'bend' ? 0.01 : 1), Math.max(+inp.min * (f === 'bend' ? 0.01 : 1), val())) }, true); };
+  });
+}
+document.addEventListener('pointerdown', (e) => { if (popCtx && !e.target.closest('#pop') && !e.target.closest('[data-lp],[data-ip],[data-dlp],[data-dip]')) closePop(); }, true);
+// Targets for the layer panel's buttons
+const LINE_TARGETS = {
+  borders: () => ({ cfg: S.layers.borders.line, fb: () => STYLES[S.style].border, title: 'Country borders', styles: ['band', 'solid', 'dashed', 'dotted'], min: 0.2, max: 4 }),
+  prov: () => ({ cfg: S.layers.borders.provLine, fb: () => STYLES[S.style].border, title: 'Province and state borders', styles: ['solid', 'dashed', 'dotted'], min: 0.2, max: 4 }),
+  rivers: () => ({ cfg: S.layers.water.line, fb: () => STYLES[S.style].river, title: 'Rivers', styles: ['solid', 'dashed', 'dotted'], min: 0.3, max: 5 }),
+  roads: () => ({ cfg: S.layers.roads.line, fb: () => STYLES[S.style].road, title: 'Highways and roads', styles: ['solid', 'dashed', 'dotted'], min: 0.3, max: 5 })
+};
+function lineTarget(key) {
+  const t = LINE_TARGETS[key]();
+  return { kind: 'line', title: t.title, styles: t.styles, min: t.min, max: t.max,
+    get: () => ({ ...t.cfg, color: t.cfg.color || t.fb() }),
+    set: (patch, final) => { Object.assign(t.cfg, patch); refresh(); if (final) updatePanels(); } };
+}
+function iconObj(key) { const P = S.layers.places; if (key.startsWith('g:')) return P.groups.find((g) => g.id === key.slice(2)); return { pop: P.icon, cap: P.capIcon, maj: P.majIcon }[key]; }
+function iconTarget(key) {
+  const P = S.layers.places, grp = key.startsWith('g:') ? iconObj(key) : null, ic = grp ? grp.icon : iconObj(key);
+  const title = grp ? (grp.name || 'Group') + ': icon and text' : { pop: 'by population: icon', cap: 'Capitals: icon', maj: 'Major Cities: icon' }[key];
+  return { kind: 'icon', title, text: !!grp,
+    get: () => ({ ...ic, ...(grp ? { bold: grp.bold, italic: grp.italic } : {}) }),
+    set: (patch, final) => { const { bold, italic, ...rest } = patch; Object.assign(ic, rest); if (grp && bold !== undefined) grp.bold = bold; if (grp && italic !== undefined) grp.italic = italic; P.on = true; refreshData(); if (final) updatePanels(); } };
+}
+
 // ---------- Tools ----------
-const TOOLS = [['select', 'Select'], ['pin', 'Pin'], ['text', 'Text'], ['line', 'Line'], ['curve', 'Curved arrow']];
-const draft = { color: '#B3261E', dash: 'solid', head: 'end', width: 3 };
+const TOOLS = [['select', 'Select'], ['pin', 'Pin'], ['text', 'Text'], ['line', 'Line'], ['curve', 'Curved Line']];
+const draft = { color: '#B3261E', dash: 'solid', head: 'end', width: 3, bend: 0.3 };
+const HINTS = { select: 'Drag to turn the globe, scroll to zoom, click to select. Ctrl+click to select several of the same kind.', pin: 'Click on the map to place a pin.', text: 'Click on the map to place a text.', line: 'Click the start, then the end. Ends snap to labelled places; hold Alt to stop snapping.', curve: 'Click the start, then the end. Ends snap to labelled places; hold Alt to stop snapping.' };
 function setTool(t) {
-  tool = t; pending = null;
-  $('tools').innerHTML = TOOLS.map(([k, n]) => `<button data-tool="${k}" class="${tool === k ? 'on' : ''}">${n}</button>`).join('') +
-    `<span class="hint" style="margin-left:auto;align-self:center">${tool === 'select' ? 'Drag to turn the globe, scroll to zoom, click to select.' : tool === 'line' || tool === 'curve' ? 'Click the start, then the end.' : 'Click on the map to place it.'}</span>`;
+  tool = t; pending = null; snapAt = null;
+  $('tools').innerHTML = TOOLS.map(([k, n]) => `<button data-tool="${k}" class="${tool === k ? 'on' : ''}">${n}</button>`).join('') + `<span class="hint" style="margin-left:auto;align-self:center">${HINTS[tool]}</span>`;
   $('tools').querySelectorAll('[data-tool]').forEach((b) => (b.onclick = () => setTool(b.dataset.tool)));
   $('mapwrap').classList.toggle('drawing', tool !== 'select');
-  const sb = $('stylebar');
-  if (tool === 'line' || tool === 'curve') {
-    sb.hidden = false;
-    sb.innerHTML = ['solid', 'dashed', 'dotted'].map((d) => `<button class="chip ${draft.dash === d ? 'on' : ''}" data-dash="${d}">${d[0].toUpperCase() + d.slice(1)}</button>`).join('') +
-      [['none', 'No arrow'], ['end', 'Arrow at end'], ['both', 'Both ends']].map(([h, n]) => `<button class="chip ${draft.head === h ? 'on' : ''}" data-head="${h}">${n}</button>`).join('') +
-      `<label class="row" style="gap:6px">Colour<input type="color" id="dColor" value="${draft.color}"></label><label class="row" style="gap:6px">Width<input type="range" id="dWidth" min="1" max="8" value="${draft.width}" style="width:90px"></label>`;
-    sb.querySelectorAll('[data-dash]').forEach((b) => (b.onclick = () => { draft.dash = b.dataset.dash; setTool(tool); }));
-    sb.querySelectorAll('[data-head]').forEach((b) => (b.onclick = () => { draft.head = b.dataset.head; setTool(tool); }));
-    $('dColor').oninput = (e) => (draft.color = e.target.value);
-    $('dWidth').oninput = (e) => (draft.width = +e.target.value);
-  } else sb.hidden = true;
   if (map.getSource('drawPoints')) refreshData();
+  renderInspector();
 }
 function addDrawing(d) { d.id = nextId++; S.drawings.push(d); undo.push(d.id); select({ type: 'drawing', id: d.id }); refreshData(); }
+// Snapping: a line end near a labelled place's icon (or a labelled pin) jumps to its centre
+function snapPoint(e) {
+  if (e.originalEvent && e.originalEvent.altKey) return null;
+  const layers = ['places-picked', 'places', 'draw-pins'].filter((id) => map.getLayer(id));
+  const r = 12, box = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
+  let best = null, bestD = Infinity;
+  for (const f of map.queryRenderedFeatures(box, { layers })) {
+    if (f.layer.id === 'draw-pins' && !f.properties.txt) continue;
+    const c = f.geometry.coordinates, p = map.project(c), d = Math.hypot(p.x - e.point.x, p.y - e.point.y);
+    if (d < bestD) { bestD = d; best = c; }
+  }
+  return best ? [+best[0].toFixed(5), +best[1].toFixed(5)] : null;
+}
+let snapFrame = 0;
+map.on('mousemove', (e) => {
+  if (tool !== 'line' && tool !== 'curve') return;
+  cancelAnimationFrame(snapFrame);
+  snapFrame = requestAnimationFrame(() => { const s = snapPoint(e); if (String(s) !== String(snapAt)) { snapAt = s; refreshData(); } });
+});
 
-const CLICKABLE = ['draw-text', 'draw-pins', 'draw-solid', 'draw-dashed', 'draw-dotted', 'draw-heads', 'places-picked', 'places', 'hist-names', 'country-names', 'sea-names', 'river-names', 'river-names-low', 'mtn-names', 'rivers', 'rivers-low'];
+const CLICKABLE = ['draw-text', 'draw-pins', 'draw-solid', 'draw-dashed', 'draw-dotted', 'draw-heads', 'places-picked', 'places', 'hist-names', 'country-names', 'sea-names', 'river-names', 'river-names-low', 'mtn-names', 'rivers', 'rivers-low', 'mtn-area'];
 map.on('click', (e) => {
-  const ll = [+e.lngLat.lng.toFixed(5), +e.lngLat.lat.toFixed(5)];
-  if (tool === 'pin') { addDrawing({ type: 'pin', a: ll, color: draft.color, text: '', shape: 'circle' }); return setTool('select'); }
+  let ll = [+e.lngLat.lng.toFixed(5), +e.lngLat.lat.toFixed(5)];
+  if (tool === 'pin') { addDrawing({ type: 'pin', a: ll, color: '#14201A', text: '', shape: 'circle', filled: true, isize: 7 }); return setTool('select'); }
   if (tool === 'text') { addDrawing({ type: 'text', a: ll, color: '#14201A', text: 'Text', size: 16 }); return setTool('select'); }
   if (tool === 'line' || tool === 'curve') {
+    ll = snapPoint(e) || ll;
     if (!pending) { pending = ll; refreshData(); return; }
-    addDrawing({ type: tool, a: pending, b: ll, color: draft.color, dash: draft.dash, head: draft.head, width: draft.width, bend: tool === 'curve' ? 0.3 : 0 });
+    addDrawing({ type: tool, a: pending, b: ll, color: draft.color, dash: draft.dash, head: draft.head, width: draft.width, bend: tool === 'curve' ? draft.bend : 0 });
     pending = null; return setTool('select');
   }
   const layers = CLICKABLE.filter((id) => map.getLayer(id));
   const box = [[e.point.x - 5, e.point.y - 5], [e.point.x + 5, e.point.y + 5]];
   const f = map.queryRenderedFeatures(box, { layers })[0];
-  if (!f) { sel = null; refreshData(); return renderInspector(); }
+  const multi = e.originalEvent && (e.originalEvent.ctrlKey || e.originalEvent.metaKey);
+  if (!f) { if (!multi) { sel = null; selMore = []; refreshData(); renderInspector(); } return; }
   const id = f.layer.id, p = f.properties;
-  if (id.startsWith('draw-')) select({ type: 'drawing', id: p.id });
-  else if (id.startsWith('places')) select({ type: 'place', key: p.key });
-  else if (id === 'rivers' || id === 'rivers-low' || id.startsWith('river-names')) select({ type: 'river', name: p.name || '', label: p['name:en'] || p.name_en || p.name || '' });
+  let s;
+  if (id.startsWith('draw-')) s = { type: 'drawing', id: p.id };
+  else if (id.startsWith('places')) s = { type: 'place', key: p.key };
+  else if (id === 'rivers' || id === 'rivers-low' || id.startsWith('river-names')) s = { type: 'river', name: p.name || '', label: p['name:en'] || p.name_en || p.name || '' };
   else {
-    const group = { 'hist-names': 'c', 'country-names': 'c', 'sea-names': 's', 'mtn-names': 'm' }[id];
-    select({ type: 'label', key: group + ':' + (p.name || ''), shown: p['name:en'] || p.name_en || p.name || '' });
+    const group = { 'hist-names': 'c', 'country-names': 'c', 'sea-names': 's', 'mtn-names': 'm', 'mtn-area': 'm' }[id];
+    s = { type: 'label', key: group + ':' + (p.name || ''), shown: p['name:en'] || p.name_en || p.name || '' };
   }
+  if (multi && sel) {
+    const k = kindOf(s);
+    if (!k || k !== kindOf(sel)) { setStatus(`Ctrl+click adds only things of the same kind (${KIND_NAME[kindOf(sel)] || 'this kind cannot be grouped'}).`, 3500); return; }
+    if (sameItem(s, sel)) { sel = selMore.shift() || null; }
+    else if (selMore.some((x) => sameItem(x, s))) selMore = selMore.filter((x) => !sameItem(x, s));
+    else selMore.push(s);
+    refreshData(); renderInspector(); return;
+  }
+  select(s);
 });
-function select(s) { sel = s; refreshData(); renderInspector(); }
+function select(s) { sel = s; selMore = []; refreshData(); renderInspector(); }
 
-// ---------- Inspector ----------
+// ---------- Inspector (right panel) ----------
 function labelEditor(key, shownName) {
   const o = S.labels[key] || {};
   return `<label class="field">Label text<input class="txt" id="insText" value="${esc(o.text ?? '')}" placeholder="${esc(shownName)}"></label>
@@ -472,27 +669,66 @@ function bindLabelEditor(key, then) {
   $('insSize').onchange = (e) => upd({ size: +e.target.value || null });
   $('insReset').onclick = () => { const h = (S.labels[key] || {}).hidden; S.labels[key] = h ? { hidden: true } : {}; then(); };
 }
+const lineBtn = (attr, v, title, curve) => `<button class="ib" ${attr} title="${esc(title)}" aria-label="${esc(title)}">${lineSvg(v, 24, 14, curve)}</button>`;
+const iconBtn = (attr, ic, title) => `<button class="ib" ${attr} title="${esc(title)}" aria-label="${esc(title)}">${shapeSvg(ic.shape, ic.color, ic.filled, 18)}</button>`;
+// Line editor for one or more drawn lines (and for the next line to draw)
+function drawLineTarget(list, title, curve) {
+  return { kind: 'line', title, styles: ['solid', 'dashed', 'dotted'], min: 1, max: 12, bend: curve, arrows: true,
+    get: () => { const d = list[0]; return { color: d.color, style: d.dash, width: d.width, head: d.head || 'none', bend: d.bend ?? 0.3 }; },
+    set: (patch, final) => { for (const d of list) { for (const [k, v] of Object.entries(patch)) d[k === 'style' ? 'dash' : k] = v; } if (list[0] === draft) { if (final) renderInspector(); return; } refreshData(); if (final) renderInspector(); } };
+}
+function placeIconTarget(items, title) {
+  // items: drawings (pins) and place keys
+  const first = items[0];
+  const getIc = (it) => (it.d ? { shape: it.d.shape || 'circle', color: it.d.color, filled: it.d.filled ?? true, size: it.d.isize || 7 } : iconFor(it.p));
+  return { kind: 'icon', title,
+    get: () => getIc(first),
+    set: (patch, final) => {
+      for (const it of items) {
+        if (it.d) { if (patch.shape) it.d.shape = patch.shape; if (patch.color) it.d.color = patch.color; if (patch.filled !== undefined) it.d.filled = patch.filled; if (patch.size) it.d.isize = patch.size; }
+        else S.icons[it.p.key] = { ...getIc(it), ...(S.icons[it.p.key] || {}), ...patch };
+      }
+      refreshData(); if (final) renderInspector();
+    } };
+}
+const findPlace = (key) => data.places.find((x) => x.key === key) || S.layers.places.picks.find((x) => x.key === key);
 function renderInspector() {
   const box = $('inspector');
   let html = '<h2>Selected</h2>';
-  if (!sel) { box.innerHTML = html + '<p class="hint">Click a place, a label, a river or a drawing on the map to edit it here.</p>'; return; }
+  // While drawing a line: the style for the next one
+  if (tool === 'line' || tool === 'curve') {
+    const curve = tool === 'curve';
+    box.innerHTML = html + `<div class="row"><b style="flex:1">${curve ? 'New curved line' : 'New line'}</b>${lineBtn('data-dlp="draft"', { color: draft.color, style: draft.dash, width: draft.width, head: draft.head, bend: draft.bend }, 'Style for the next line', curve)}</div>
+      <p class="hint">Click its icon to set colour, style, width${curve ? ', bend' : ''} and arrows. ${HINTS[tool]}</p>`;
+    box.querySelector('[data-dlp]').onclick = (e) => openPop(e.currentTarget, drawLineTarget([draft], curve ? 'Next curved line' : 'Next line', curve));
+    return;
+  }
+  const items = selItems();
+  if (!items.length) { box.innerHTML = html + '<p class="hint">Click a place, a label, a river or a drawing on the map to edit it here. Ctrl+click adds more of the same kind.</p>'; return; }
+  if (items.length > 1) return renderMulti(box, items);
   if (sel.type === 'place') {
-    const p = data.places.find((x) => x.key === sel.key) || S.layers.places.picks.find((x) => x.key === sel.key);
+    const p = findPlace(sel.key);
     if (!p) { sel = null; return renderInspector(); }
-    const ic = iconFor(p);
-    html += `<p><b>${esc(nameIn(p.name, p.ko, p.local))}</b><br><span class="hint">${esc([p.region, p.country].filter(Boolean).join(', '))}${p.pop ? ' · ' + fmtPop(p.pop) : ''}</span></p>
-      ${labelEditor('p:' + p.key, nameIn(p.name, p.ko, p.local))}<div class="sub">Icon for this place</div>${iconPicker('ins', ic)}
-      <div class="row"><button class="chip" id="insIconReset">Use layer icon</button><button class="chip danger" id="insHide">Hide this place</button></div>`;
+    const ic = iconFor(p), pk = pickOf(p.key), P = S.layers.places;
+    html += `<p><b>${esc(nameIn(p.name, p.ko, p.local))}</b><br><span class="hint">${esc([p.region, p.country].filter(Boolean).join(', '))}${p.pop ? ' · ' + fmtPop(p.pop) : ''}<br>${coordText(p.at)}</span></p>
+      ${labelEditor('p:' + p.key, nameIn(p.name, p.ko, p.local))}
+      <div class="row" style="margin-top:6px"><span style="flex:1">Icon</span>${iconBtn('data-dip="place"', ic, 'Icon for this place')}<button class="chip" id="insIconReset">Use group icon</button></div>
+      ${pk ? `<label class="field">Group<select class="small" id="insGroup">${P.groups.map((g) => `<option value="${g.id}" ${groupOf(pk).id === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>` : `<button class="chip" id="insAddGrp">Add to “${esc((P.groups.find((g) => g.id === P.addTo) || P.groups[0]).name)}”</button>`}
+      <div class="row"><button class="chip danger" id="insHide">Hide this place</button></div>`;
     box.innerHTML = html;
     bindLabelEditor('p:' + p.key, () => { refreshData(); renderInspector(); });
-    bindIconPicker('ins', (patch) => { S.icons[p.key] = { ...ic, ...(S.icons[p.key] || {}), ...patch }; refreshData(); renderInspector(); });
+    box.querySelector('[data-dip]').onclick = (e) => openPop(e.currentTarget, placeIconTarget([{ p }], 'Icon for ' + nameIn(p.name, p.ko, p.local)));
     $('insIconReset').onclick = () => { delete S.icons[p.key]; refreshData(); renderInspector(); };
-    $('insHide').onclick = () => { const L = S.layers.places; L.hidden.push(p.key); L.picks = L.picks.filter((x) => x.key !== p.key); sel = null; refreshData(); renderInspector(); updatePanels(); };
+    if ($('insGroup')) $('insGroup').onchange = (e) => { pk.group = e.target.value; refreshData(); updatePanels(); };
+    if ($('insAddGrp')) $('insAddGrp').onclick = () => { addPick(p); renderInspector(); };
+    $('insHide').onclick = () => { P.hidden.push(p.key); P.picks = P.picks.filter((x) => x.key !== p.key); sel = null; refreshData(); renderInspector(); updatePanels(); };
   } else if (sel.type === 'label') {
-    const group = sel.key.split(':')[0];
-    html += `<p><b>${esc(sel.shown)}</b><br><span class="hint">${{ c: 'Country label', s: 'Sea or lake label', m: 'Mountain range label' }[group]}</span></p>${labelEditor(sel.key, sel.shown)}<button class="chip danger" id="insHide">Hide this label</button>`;
+    const group = sel.key.split(':')[0], M = S.layers.mountains, name = sel.key.slice(2), chosen = M.chosen.includes(name);
+    html += `<p><b>${esc(sel.shown)}</b><br><span class="hint">${{ c: 'Country label', s: 'Sea or lake label', m: 'Mountain range' }[group]}</span></p>${labelEditor(sel.key, sel.shown)}
+      <div class="row">${group === 'm' ? `<button class="chip ${chosen ? 'on' : ''}" id="mChoose">${chosen ? 'In my chosen ranges' : 'Add to my chosen ranges'}</button>` : ''}<button class="chip danger" id="insHide">Hide this label</button></div>`;
     box.innerHTML = html;
     bindLabelEditor(sel.key, () => { refresh(); renderInspector(); });
+    if ($('mChoose')) $('mChoose').onclick = () => { M.chosen = chosen ? M.chosen.filter((x) => x !== name) : [...M.chosen, name]; refresh(); renderInspector(); updatePanels(); };
     $('insHide').onclick = () => { S.labels[sel.key] = { ...(S.labels[sel.key] || {}), hidden: true }; sel = null; refresh(); renderInspector(); updatePanels(); };
   } else if (sel.type === 'river') {
     const W = S.layers.water, key = 'r:' + sel.name, chosen = W.chosen.includes(sel.name);
@@ -503,58 +739,78 @@ function renderInspector() {
     $('rvHide').onclick = () => { W.hidden.push(sel.name); W.chosen = W.chosen.filter((x) => x !== sel.name); sel = null; refresh(); renderInspector(); updatePanels(); };
     $('rvChoose').onclick = () => { W.chosen = chosen ? W.chosen.filter((x) => x !== sel.name) : [...W.chosen, sel.name]; refresh(); renderInspector(); updatePanels(); };
   } else if (sel.type === 'drawing') {
-    const d = S.drawings.find((x) => x.id === sel.id);
+    const d = drawingOf(sel);
     if (!d) { sel = null; return renderInspector(); }
     const upd = (patch) => { Object.assign(d, patch); refreshData(); renderInspector(); };
-    html += `<p><b>${{ pin: 'Pin', text: 'Text', line: 'Line', curve: 'Curved arrow' }[d.type]}</b></p>`;
-    if (d.type === 'text' || d.type === 'pin') html += `<label class="field">Text<input class="txt" id="dText" value="${esc(d.text)}"></label>
-      <label class="check">Size<input type="range" id="dSize" min="9" max="40" value="${d.size || 14}"></label>`;
-    if (d.type === 'text') html += `<div class="row"><button class="chip ${d.bold ? 'on' : ''}" id="dBold"><b>B</b> Bold</button><button class="chip ${d.italic ? 'on' : ''}" id="dItalic"><i>I</i> Italic</button></div>`;
-    html += `<div class="field">Colour<div class="iconrow">${COLORS.map((c) => `<button class="swatch ${d.color === c ? 'on' : ''}" data-c="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}<input type="color" id="dCol" value="${d.color}" aria-label="Custom colour"></div></div>`;
-    if (d.type === 'pin') html += `<div class="field">Shape<div class="iconrow">${SHAPES.map((s) => `<button class="iconbtn ${(d.shape || 'circle') === s ? 'on' : ''}" data-shape="${s}">${shapeSvg(s, d.color, true)}</button>`).join('')}</div></div>`;
-    if (d.type === 'line' || d.type === 'curve') {
-      html += `<div class="row">${['solid', 'dashed', 'dotted'].map((x) => `<button class="chip ${d.dash === x ? 'on' : ''}" data-dash="${x}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('')}</div>
-        <div class="row">${[['none', 'No arrow'], ['end', 'Arrow at end'], ['both', 'Both ends']].map(([h, n]) => `<button class="chip ${d.head === h ? 'on' : ''}" data-head="${h}">${n}</button>`).join('')}</div>
-        <label class="check">Width<input type="range" id="dW" min="1" max="10" value="${d.width}"></label>`;
-      if (d.type === 'curve') html += `<label class="check">Bend<input type="range" id="dBend" min="-0.8" max="0.8" step="0.05" value="${d.bend}"></label>`;
-    }
+    html += `<p><b>${{ pin: 'Pin', text: 'Text', line: 'Line', curve: 'Curved Line' }[d.type]}</b></p>`;
+    if (d.type === 'pin') html += `<div class="coords"><label>Latitude<input type="number" class="txt" id="dLat" step="0.0001" min="-90" max="90" value="${d.a[1]}"></label><label>Longitude<input type="number" class="txt" id="dLon" step="0.0001" min="-180" max="180" value="${d.a[0]}"></label></div>
+      <span class="hint">${coordText(d.a)}</span>
+      <div class="row" style="margin-top:8px"><span style="flex:1">Icon</span>${iconBtn('data-dip="pin"', { shape: d.shape || 'circle', color: d.color, filled: d.filled ?? true }, 'Pin icon')}</div>`;
+    if (d.type === 'text' || d.type === 'pin') html += `<label class="field">${d.type === 'pin' ? 'Label' : 'Text'}<input class="txt" id="dText" value="${esc(d.text)}" placeholder="${d.type === 'pin' ? 'No label' : ''}"></label>
+      <div class="row"><button class="chip ${(d.bold ?? d.type === 'pin') ? 'on' : ''}" id="dBold"><b>B</b> Bold</button><button class="chip ${d.italic ? 'on' : ''}" id="dItalic"><i>I</i> Italic</button>
+      <label class="check" style="margin-left:auto">Size<input type="number" class="txt" id="dSize" min="6" max="60" value="${d.size || (d.type === 'pin' ? 13 : 16)}" style="width:64px;padding:4px 6px"></label></div>`;
+    if (d.type === 'text') html += `<div class="field">Colour${swatchRow(d.color)}</div>`;
+    if (d.type === 'line' || d.type === 'curve') html += `<div class="row"><span style="flex:1">Style</span>${lineBtn('data-dlp="one"', { color: d.color, style: d.dash, width: d.width, head: d.head, bend: d.bend }, 'Line style', d.type === 'curve')}</div>`;
     html += `<button class="chip danger" id="dDel">Delete</button>`;
     box.innerHTML = html;
-    box.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => upd({ color: b.dataset.c })));
-    box.querySelectorAll('[data-dash]').forEach((b) => (b.onclick = () => upd({ dash: b.dataset.dash })));
-    box.querySelectorAll('[data-head]').forEach((b) => (b.onclick = () => upd({ head: b.dataset.head })));
-    box.querySelectorAll('[data-shape]').forEach((b) => (b.onclick = () => upd({ shape: b.dataset.shape })));
-    if ($('dCol')) $('dCol').onchange = (e) => upd({ color: e.target.value });
+    box.querySelectorAll('[data-sc]').forEach((b) => (b.onclick = () => upd({ color: b.dataset.sc })));
+    const sci = box.querySelector('[data-scustom]'); if (sci) sci.onchange = (e) => upd({ color: addColour(e.target.value) });
+    if ($('dLat')) $('dLat').onchange = $('dLon').onchange = () => { const la = Math.max(-90, Math.min(90, +$('dLat').value)), lo = ((+$('dLon').value + 540) % 360) - 180; if (isFinite(la) && isFinite(lo)) upd({ a: [+lo.toFixed(5), +la.toFixed(5)] }); };
     if ($('dText')) $('dText').onchange = (e) => upd({ text: e.target.value });
-    if ($('dSize')) $('dSize').onchange = (e) => upd({ size: +e.target.value });
-    if ($('dBold')) $('dBold').onclick = () => upd({ bold: !d.bold });
+    if ($('dSize')) $('dSize').onchange = (e) => upd({ size: +e.target.value || undefined });
+    if ($('dBold')) $('dBold').onclick = () => upd({ bold: !(d.bold ?? d.type === 'pin') });
     if ($('dItalic')) $('dItalic').onclick = () => upd({ italic: !d.italic });
-    if ($('dW')) $('dW').onchange = (e) => upd({ width: +e.target.value });
-    if ($('dBend')) $('dBend').oninput = (e) => { d.bend = +e.target.value; refreshData(); };
+    const lb = box.querySelector('[data-dlp]'); if (lb) lb.onclick = (e) => openPop(e.currentTarget, drawLineTarget([d], d.type === 'curve' ? 'Curved Line' : 'Line', d.type === 'curve'));
+    const pb = box.querySelector('[data-dip]'); if (pb) pb.onclick = (e) => openPop(e.currentTarget, placeIconTarget([{ d }], 'Pin icon'));
     $('dDel').onclick = () => { S.drawings = S.drawings.filter((x) => x.id !== d.id); sel = null; refreshData(); renderInspector(); };
   }
 }
-function iconPicker(id, ic) {
-  return `<div class="field">Shape<div class="iconrow">${SHAPES.map((s) => `<button class="iconbtn ${ic.shape === s ? 'on' : ''}" data-${id}-shape="${s}" aria-label="${s}">${shapeSvg(s, ic.color, ic.filled)}</button>`).join('')}</div></div>
-    <div class="field">Colour<div class="iconrow">${COLORS.map((c) => `<button class="swatch ${ic.color === c ? 'on' : ''}" data-${id}-color="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}<input type="color" data-${id}-custom value="${ic.color}" aria-label="Custom colour"></div></div>
-    <div class="row"><button class="chip ${ic.filled ? 'on' : ''}" data-${id}-fill="1">Filled</button><button class="chip ${!ic.filled ? 'on' : ''}" data-${id}-fill="0">Outline</button>
-    <label class="check" style="margin-left:auto">Size<input type="range" min="3" max="14" value="${ic.size}" data-${id}-size style="width:80px"></label></div>`;
+function coordText(a) { const [lo, la] = a; return `${Math.abs(la).toFixed(4)}° ${la >= 0 ? 'N' : 'S'}, ${Math.abs(lo).toFixed(4)}° ${lo >= 0 ? 'E' : 'W'}`; }
+function swatchRow(cur) {
+  return `<div class="iconrow">${S.palette.map((c) => `<button class="swatch ${(cur || '').toUpperCase() === c ? 'on' : ''}" data-sc="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}<label class="addc" title="Add your own colour">+<input type="color" data-scustom value="#7E22CE" aria-label="Add your own colour"></label></div>`;
 }
-function bindIconPicker(id, set) {
-  document.querySelectorAll(`[data-${id}-shape]`).forEach((b) => (b.onclick = () => set({ shape: b.getAttribute(`data-${id}-shape`) })));
-  document.querySelectorAll(`[data-${id}-color]`).forEach((b) => (b.onclick = () => set({ color: b.getAttribute(`data-${id}-color`) })));
-  document.querySelectorAll(`[data-${id}-custom]`).forEach((b) => (b.onchange = () => set({ color: b.value.toUpperCase() })));
-  document.querySelectorAll(`[data-${id}-fill]`).forEach((b) => (b.onclick = () => set({ filled: b.getAttribute(`data-${id}-fill`) === '1' })));
-  document.querySelectorAll(`[data-${id}-size]`).forEach((b) => (b.onchange = () => set({ size: +b.value })));
+// Several things of one kind, edited together
+function renderMulti(box, items) {
+  const kind = kindOf(items[0]);
+  const ds = items.map(drawingOf).filter(Boolean), places = items.filter((s) => s.type === 'place').map((s) => findPlace(s.key)).filter(Boolean);
+  const names = [...places.map((p) => nameIn(p.name, p.ko, p.local)), ...ds.map((d) => d.text || { pin: 'Pin', text: 'Text', line: 'Line', curve: 'Curved Line' }[d.type])];
+  let h = `<h2>Selected</h2><p><b>${items.length} ${KIND_NAME[kind]}</b></p><div class="pills">${names.slice(0, 30).map((n) => `<span class="pill" style="padding-right:10px">${esc(n)}</span>`).join('')}</div>
+    <p class="hint">Changes apply to all of them. Ctrl+click one again to take it out.</p>`;
+  if (kind === 'line' || kind === 'curve') h += `<div class="row"><span style="flex:1">Style</span>${lineBtn('data-dlp="multi"', { color: ds[0].color, style: ds[0].dash, width: ds[0].width, head: ds[0].head, bend: ds[0].bend }, 'Line style for all', kind === 'curve')}</div>`;
+  if (kind === 'pin' || kind === 'labelled') {
+    const first = places[0] ? iconFor(places[0]) : { shape: ds[0].shape || 'circle', color: ds[0].color, filled: ds[0].filled ?? true };
+    h += `<div class="row"><span style="flex:1">Icon</span>${iconBtn('data-dip="multi"', first, 'Icon for all')}</div>`;
+  }
+  if (kind === 'labelled' || kind === 'text') h += `<div class="row" style="margin-top:6px"><button class="chip" id="mBold"><b>B</b> Bold</button><button class="chip" id="mItalic"><i>I</i> Italic</button><button class="chip" id="mPlain">Plain</button>
+      <label class="check" style="margin-left:auto">Size<input type="number" class="txt" id="mSize" min="6" max="60" placeholder="—" style="width:64px;padding:4px 6px"></label></div>`;
+  if (kind === 'text') h += `<div class="field">Colour${swatchRow('')}</div>`;
+  if (ds.length) h += `<button class="chip danger" id="mDel">Delete ${ds.length === items.length ? 'all' : 'the drawn ones'}</button>`;
+  box.innerHTML = h;
+  const done = () => { refreshData(); renderInspector(); };
+  const lb = box.querySelector('[data-dlp]'); if (lb) lb.onclick = (e) => openPop(e.currentTarget, drawLineTarget(ds, `${ds.length} ${KIND_NAME[kind]}`, kind === 'curve'));
+  const ib = box.querySelector('[data-dip]'); if (ib) ib.onclick = (e) => openPop(e.currentTarget, placeIconTarget([...places.map((p) => ({ p })), ...ds.map((d) => ({ d }))], `Icon for ${items.length}`));
+  const textStyle = (patch) => {
+    for (const d of ds) Object.assign(d, patch);
+    for (const p of places) { const k = 'p:' + p.key; S.labels[k] = { ...(S.labels[k] || {}), ...patch }; }
+    done();
+  };
+  if ($('mBold')) $('mBold').onclick = () => textStyle({ bold: true });
+  if ($('mItalic')) $('mItalic').onclick = () => textStyle({ italic: true });
+  if ($('mPlain')) $('mPlain').onclick = () => textStyle({ bold: false, italic: false });
+  if ($('mSize')) $('mSize').onchange = (e) => { const n = +e.target.value; if (n) textStyle({ size: n }); };
+  box.querySelectorAll('[data-sc]').forEach((b) => (b.onclick = () => { ds.forEach((d) => (d.color = b.dataset.sc)); done(); }));
+  const sci = box.querySelector('[data-scustom]'); if (sci) sci.onchange = (e) => { const c = addColour(e.target.value); ds.forEach((d) => (d.color = c)); done(); };
+  if ($('mDel')) $('mDel').onclick = () => { const ids = new Set(ds.map((d) => d.id)); S.drawings = S.drawings.filter((x) => !ids.has(x.id)); sel = null; selMore = []; done(); };
 }
 
 // ---------- Search (places list, and the whole world through OpenStreetMap's search) ----------
+// Accents don't matter: "urumqi" finds Ürümqi, "sao paulo" finds São Paulo.
 function searchLocal(q) {
-  q = q.trim().toLowerCase(); if (q.length < 2) return [];
+  q = fold(q.trim()).toLowerCase(); if (q.length < 2) return [];
   const starts = [], has = [];
   for (const p of data.places) {
-    const n = p.name.toLowerCase(), k = (p.ko || '').toLowerCase();
-    if (n.startsWith(q) || k.startsWith(q)) starts.push(p); else if (n.includes(q) || k.includes(q)) has.push(p);
+    const n = fold(p.name).toLowerCase(), k = (p.ko || '').toLowerCase(), l = fold(p.local).toLowerCase();
+    if (n.startsWith(q) || k.startsWith(q) || l.startsWith(q)) starts.push(p); else if (n.includes(q) || k.includes(q)) has.push(p);
   }
   return [...starts.sort((a, b) => b.pop - a.pop), ...has.sort((a, b) => b.pop - a.pop)].slice(0, 8);
 }
@@ -581,15 +837,23 @@ $('goForm').onsubmit = async (e) => {
     $('goResults').innerHTML = '';
   }));
 };
+function addPick(p, groupId) {
+  const P = S.layers.places, g = groupId || P.addTo || P.groups[0].id;
+  if (!isPick(p.key)) P.picks.push({ key: p.key, name: p.name, ko: p.ko || null, local: p.local || null, at: p.at, country: p.country || '', region: p.region || '', pop: p.pop || 0, capital: !!p.capital, group: g });
+  P.hidden = P.hidden.filter((x) => x !== p.key); P.on = true;
+  refresh(); updatePanels();
+}
 
 // ---------- Left panel: layers ----------
 function layerHead(key, name, count) {
   const on = S.layers[key].on, open = !!S.open[key];
-  return `<div class="lhead"><span class="name">${name}</span><span class="count">${esc(count || '')}</span>
-    <button class="more" data-open="${key}" aria-expanded="${open}" aria-label="Options for ${name}">${open ? '▴' : '▾'}</button>
+  return `<div class="lhead"><button class="lname" data-open="${key}" aria-expanded="${open}"><span class="caret">${open ? '▾' : '▸'}</span>${name}</button><span class="count">${esc(count || '')}</span>
     <button class="sw ${on ? 'on' : ''}" data-toggle="${key}" aria-pressed="${on}" aria-label="Show ${name}"><span></span></button></div>`;
 }
-const chk = (path, label, on) => `<label class="check"><input type="checkbox" data-opt="${path}" ${on ? 'checked' : ''}>${label}</label>`;
+const chk = (path, label, on, extra = '') => `<div class="orow"><label class="check"><input type="checkbox" data-opt="${path}" ${on ? 'checked' : ''}>${label}</label>${extra}</div>`;
+const aaBtn = (path, on, what) => `<button class="ib aa ${on ? 'on' : ''}" data-aa="${path}" aria-pressed="${on}" title="${on ? 'Hide' : 'Show'} ${what} names" aria-label="Show ${what} names">Aa</button>`;
+const lpBtn = (key) => { const t = lineTarget(key); return lineBtn(`data-lp="${key}"`, t.get(), t.title + ': line style'); };
+const ipBtn = (key) => { const t = iconTarget(key); return iconBtn(`data-ip="${key}"`, t.get(), t.title); };
 function updatePanels() {
   const L = S.layers, el = $('layers'), scroller = $('left'), scroll = scroller.scrollTop;
   let h = '';
@@ -598,65 +862,79 @@ function updatePanels() {
   h += `<div class="layer">${layerHead('borders', 'Borders', B.mode === 'past' ? yearText(B.year) : 'today')}`;
   if (S.open.borders) h += `<div class="lbody">
       <div class="seg" style="align-self:flex-start;margin-top:8px"><button data-bmode="today" class="${B.mode === 'today' ? 'on' : ''}">Today</button><button data-bmode="past" class="${B.mode === 'past' ? 'on' : ''}">In history</button></div>
-      ${B.mode === 'past' ? `<div class="year"><div class="yearRow"><span>Year</span><strong>${yearText(B.year)}</strong></div><input id="year" type="range" min="0" max="${YEARS.length - 1}" value="${yi}" aria-label="Year"><span class="hint">49 snapshots from 3000 BC to 2010. Past borders are approximate.</span></div>` : chk('borders.provinces', 'Provinces and states', B.provinces)}
-      <div class="row"><span class="hint">Line</span><button class="chip ${B.look === 'band' ? 'on' : ''}" data-blook="band">Solid with soft band</button><button class="chip ${B.look === 'dashed' ? 'on' : ''}" data-blook="dashed">Dashed</button></div>
-      ${B.mode === 'past' ? chk('borders.fill', 'Colour each country', B.fill) : ''}${chk('borders.names', 'Country names', B.names)}</div>`;
+      ${B.mode === 'past' ? `<div class="year"><div class="yearRow"><span>Year</span><strong>${yearText(B.year)}</strong></div><input id="year" type="range" min="0" max="${YEARS.length - 1}" value="${yi}" aria-label="Year"><span class="hint">49 snapshots from 3000 BC to 2010. Past borders are approximate.</span></div>` : ''}
+      ${chk('borders.countries', 'Countries', B.countries, B.countries ? lpBtn('borders') + aaBtn('borders.names', B.names, 'country') : '')}
+      ${B.mode === 'today' ? chk('borders.provinces', 'Provinces and states', B.provinces, B.provinces ? lpBtn('prov') + aaBtn('borders.provNames', B.provNames, 'province') : '') : ''}
+      ${B.mode === 'past' ? chk('borders.fill', 'Colour each country', B.fill) : ''}</div>`;
   h += '</div>';
   // Water
   const W = L.water;
   h += `<div class="layer">${layerHead('water', 'Rivers, lakes and seas', '')}`;
-  if (S.open.water) h += `<div class="lbody">${chk('water.rivers', 'Rivers', W.rivers)}${chk('water.small', 'Small streams too (when zoomed in)', W.small)}${chk('water.riverNames', 'River names', W.riverNames)}${chk('water.seaNames', 'Sea, ocean and lake names', W.seaNames)}${chk('water.seaFloor', 'Show the shape of the sea floor (shading)', W.seaFloor)}
-      ${chk('water.onlyChosen', 'Show only my chosen rivers', W.onlyChosen)}
+  if (S.open.water) h += `<div class="lbody">${chk('water.rivers', 'Rivers', W.rivers, W.rivers ? lpBtn('rivers') + aaBtn('water.riverNames', W.riverNames, 'river') : '')}
+      ${W.rivers ? `<div class="indent">${chk('water.small', 'Small streams too (when zoomed in)', W.small)}${chk('water.onlyChosen', 'Show only my chosen rivers', W.onlyChosen)}
       <span class="hint">Click a river on the map to hide it or add it to your chosen rivers.</span>
-      <div class="pills">${W.chosen.map((n) => `<span class="pill">${esc(n)}<button data-unchoose="${esc(n)}" aria-label="Remove">×</button></span>`).join('')}${W.hidden.map((n) => `<span class="pill off">${esc(n)}<button data-unhideriver="${esc(n)}" aria-label="Show again">×</button></span>`).join('')}</div></div>`;
+      <div class="pills">${W.chosen.map((n) => `<span class="pill">${esc(n)}<button data-unchoose="${esc(n)}" aria-label="Remove">×</button></span>`).join('')}${W.hidden.map((n) => `<span class="pill off">${esc(n)}<button data-unhideriver="${esc(n)}" aria-label="Show again">×</button></span>`).join('')}</div></div>` : ''}
+      ${chk('water.seaNames', 'Sea, ocean and lake names', W.seaNames)}${chk('water.seaFloor', 'Show the shape of the sea floor (shading)', W.seaFloor)}</div>`;
   h += '</div>';
   // Terrain
   const T = L.terrain;
   h += `<div class="layer">${layerHead('terrain', 'Terrain', '')}`;
   if (S.open.terrain) h += `<div class="lbody"><label class="check">Shading<input type="range" id="shade" min="0" max="1" step="0.05" value="${T.shade}"></label>
       ${chk('terrain.colors', 'Colours by height (green lowlands to brown mountains)', T.colors)}
-      ${chk('terrain.three', '3D mountains (tilt the map to see them)', T.three)}
-      ${T.three ? `<label class="check">Height ×<input type="range" id="exag" min="1" max="4" step="0.25" value="${T.exag}"></label>` : ''}</div>`;
+      ${chk('terrain.three', '3D mountains', T.three)}
+      ${T.three ? `<div class="indent"><label class="check">Height ×<input type="range" id="exag" min="1" max="4" step="0.25" value="${T.exag}"></label><span class="hint">To tilt the map: right-drag, or hold Ctrl and drag. Height × makes mountains taller than real, so they read better.</span></div>` : ''}</div>`;
   h += '</div>';
   // Land cover
   const C = L.cover;
   h += `<div class="layer">${layerHead('cover', 'Forests, ice and deserts', '')}`;
-  if (S.open.cover) h += `<div class="lbody">${chk('cover.wood', 'Forests', C.wood)}${chk('cover.ice', 'Ice and glaciers', C.ice)}${chk('cover.sand', 'Sand and deserts', C.sand)}</div>`;
+  if (S.open.cover) h += `<div class="lbody">${chk('cover.wood', 'Forests', C.wood)}${chk('cover.ice', 'Ice and glaciers', C.ice)}${chk('cover.sand', 'Sand and deserts', C.sand)}
+      <span class="hint">Forests and deserts appear from about zoom 7 (zoomed in to a province or so); ice shows earlier. ${map.getZoom() < 6.5 ? `You are at zoom ${map.getZoom().toFixed(1)}.` : ''}</span></div>`;
   h += '</div>';
   // Mountains
   const M = L.mountains;
   h += `<div class="layer">${layerHead('mountains', 'Mountain ranges', '')}`;
-  if (S.open.mountains) h += `<div class="lbody">${chk('mountains.areas', 'Shade the ranges', M.areas)}${chk('mountains.names', 'Range names', M.names)}${chk('mountains.peaks', 'Peaks with heights (when zoomed in)', M.peaks)}
-      <span class="hint">Click a range name on the map to restyle or hide it.</span></div>`;
+  if (S.open.mountains) {
+    const mq = fold(mtnQuery.trim()).toLowerCase();
+    const mres = mq.length >= 2 ? data.mtns.filter((m) => fold(m.name).toLowerCase().includes(mq) || (m.ko || '').includes(mtnQuery.trim())).slice(0, 6) : [];
+    h += `<div class="lbody">${chk('mountains.areas', 'Shade the ranges', M.areas)}${chk('mountains.names', 'Range names', M.names)}${chk('mountains.peaks', 'Peaks with heights (when zoomed in)', M.peaks)}
+      ${chk('mountains.onlyChosen', 'Show only my chosen mountain ranges', M.onlyChosen)}
+      ${M.onlyChosen ? `<div class="indent"><div class="pills">${M.chosen.map((n) => `<span class="pill">${esc(n)}<button data-unmtn="${esc(n)}" aria-label="Remove">×</button></span>`).join('') || '<span class="hint">None yet.</span>'}</div>
+        <form class="search" id="mtnForm"><input id="mtnSearch" type="search" placeholder="Add a range: type a name" value="${esc(mtnQuery)}" autocomplete="off"></form>
+        ${mres.length ? `<div class="results">${mres.map((m) => `<button data-addmtn="${esc(m.name)}">${esc(S.lang === 'ko' && m.ko ? m.ko : m.name)}</button>`).join('')}</div>` : ''}</div>` : ''}
+      <span class="hint">Click a range on the map to restyle, hide or choose it.</span></div>`;
+  }
   h += '</div>';
   // Roads
   const R = L.roads;
   h += `<div class="layer">${layerHead('roads', 'Highways and railways', '')}`;
-  if (S.open.roads) h += `<div class="lbody">${chk('roads.motorways', 'Highways (motorways)', R.motorways)}${chk('roads.main', 'Main roads', R.main)}${chk('roads.rail', 'Railways', R.rail)}<span class="hint">Today's roads and railways only.</span></div>`;
+  if (S.open.roads) h += `<div class="lbody">${chk('roads.motorways', 'Highways (motorways)', R.motorways, R.motorways || R.main ? lpBtn('roads') : '')}${chk('roads.main', 'Main roads', R.main)}${chk('roads.rail', 'Railways', R.rail)}<span class="hint">Today's roads and railways only.</span></div>`;
   h += '</div>';
   // Places
   const P = L.places, vis = data.visible;
-  h += `<div class="layer">${layerHead('places', 'Places', vis.length + ' in view')}`;
+  h += `<div class="layer">${layerHead('places', 'Places', P.on ? vis.length + ' in view' : '')}`;
   if (S.open.places) {
     const results = searchLocal(localQuery);
     h += `<div class="lbody"><span class="hint">Show places that match any of these</span>
-      <label class="check"><input type="checkbox" data-opt="places.popOn" ${P.popOn ? 'checked' : ''}>Population over</label>
-      <div class="row" style="padding-left:24px"><input type="number" id="popMin" class="txt" min="0" step="100000" value="${P.popMin}" style="width:120px;padding:6px 8px">
-        ${[[500000, '500k'], [1000000, '1M'], [5000000, '5M']].map(([v, t]) => `<button class="chip ${P.popMin === v ? 'on' : ''}" data-pop="${v}">${t}</button>`).join('')}</div>
-      ${chk('places.capOn', "Capitals (today's)", P.capOn)}${chk('places.majorOn', 'Major cities (atlas importance rank)', P.majorOn)}
-      ${chk('places.more', 'All towns and villages as you zoom in (names only)', P.more)}
-      <span class="hint" style="margin-top:6px">Your picks always show, whatever the filters</span>
-      <div class="pills">${P.picks.map((p) => `<span class="pill">${esc(nameIn(p.name, p.ko, p.local))}<button data-unpick="${esc(p.key)}" aria-label="Remove">×</button></span>`).join('')}${P.hidden.map((k) => `<span class="pill off">${esc(k.split('|')[0])}<button data-unhide="${esc(k)}" aria-label="Show again">×</button></span>`).join('')}</div>
-      <form class="search" id="pickForm"><input id="placeSearch" type="search" placeholder="Add a place: type a name" value="${esc(localQuery)}" autocomplete="off"></form>
+      ${chk('places.popOn', 'by population', P.popOn, P.popOn ? ipBtn('pop') : '')}
+      ${P.popOn ? `<div class="indent"><div class="row">over <input type="number" id="popMin" class="txt" min="0" step="100000" value="${P.popMin}" style="width:120px;padding:6px 8px" aria-label="Population over"></div>
+        <div class="row">${[[500000, '500k'], [1000000, '1M'], [5000000, '5M']].map(([v, t]) => `<button class="chip ${P.popMin === v ? 'on' : ''}" data-pop="${v}">${t}</button>`).join('')}</div></div>` : ''}
+      ${chk('places.capOn', 'Capitals', P.capOn, P.capOn ? ipBtn('cap') : '')}
+      ${chk('places.majorOn', 'Major Cities', P.majorOn, P.majorOn ? ipBtn('maj') : '')}
+      ${chk('places.more', 'All towns and villages as you zoom in', P.more)}
+      <div class="sub" style="margin-top:10px">My groups</div>
+      <span class="hint">Your places always show, whatever the filters. Each group has its own icon and text style, and its name goes in the legend.</span>
+      ${P.groups.map((g) => { const members = P.picks.filter((pk) => groupOf(pk) === g); return `<div class="grp">
+        <div class="orow"><input class="gname" data-gname="${g.id}" value="${esc(g.name)}" aria-label="Group name">${ipBtn('g:' + g.id)}${P.groups.length > 1 ? `<button class="ib" data-delgrp="${g.id}" title="Delete this group" aria-label="Delete group">×</button>` : ''}</div>
+        <div class="pills">${members.map((p) => `<span class="pill ${P.hidden.includes(p.key) ? 'off' : ''}" style="${g.bold ? 'font-weight:700;' : 'font-weight:500;'}${g.italic ? 'font-style:italic' : ''}">${esc(nameIn(p.name, p.ko, p.local))}<button data-unpick="${esc(p.key)}" aria-label="Remove">×</button></span>`).join('') || '<span class="hint">No places yet.</span>'}</div></div>`; }).join('')}
+      <button class="chip" id="newGroup">+ New group</button>
+      <form class="search" id="pickForm" style="margin-top:6px"><input id="placeSearch" type="search" placeholder="Add a place: type a name" value="${esc(localQuery)}" autocomplete="off"></form>
+      ${P.groups.length > 1 ? `<label class="check">Add to<select class="small" id="addTo">${P.groups.map((g) => `<option value="${g.id}" ${P.addTo === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>` : ''}
       ${results.length ? `<div class="results">${results.map((p) => `<button data-pick="${esc(p.key)}">${esc(nameIn(p.name, p.ko, p.local))}<small>${esc([p.region, p.country].filter(Boolean).join(', '))}${p.pop ? ' · ' + fmtPop(p.pop) : ''}</small></button>`).join('')}</div>` : ''}
       ${localQuery.trim().length >= 2 ? `<button class="chip" id="worldSearch">Search every place in the world for “${esc(localQuery.trim())}”</button>` : ''}
       ${remote ? (remote.length ? `<div class="results">${remote.map((p, i) => `<button data-rpick="${i}">${esc(nameIn(p.name, p.ko, p.local))}<small>${esc([p.kind, p.region, p.country].filter(Boolean).join(' · '))}</small></button>`).join('')}</div>` : '<p class="hint">Nothing found.</p>') : ''}
-      <div class="sub">Icons</div>
-      ${iconPicker('lay', P.icon)}
-      ${chk('places.capIcon.on', 'Different icon for capitals', P.capIcon.on)}
-      ${P.capIcon.on ? iconPicker('cap', P.capIcon) : ''}
-      <span class="hint" style="margin-top:6px">In view now</span>
-      <div class="list">${vis.slice(0, 150).map((p) => `<div class="check"><span>${esc(nameIn(p.name, p.ko, p.local))}</span><span class="why">${isPick(p.key) ? 'your pick' : placeReasons(p).join(', ')}</span><button class="chip" style="min-height:24px" data-hide="${esc(p.key)}">Hide</button></div>`).join('') || '<p class="hint">None in view.</p>'}</div></div>`;
+      ${P.hidden.length ? `<span class="hint">Hidden places (click × to show again)</span><div class="pills">${P.hidden.map((k) => `<span class="pill off">${esc(k.split('|')[0])}<button data-unhide="${esc(k)}" aria-label="Show again">×</button></span>`).join('')}</div>` : ''}
+      <details class="inview" ${S.open.inview ? 'open' : ''}><summary>Places in view (${vis.length})</summary>
+      <div class="list">${vis.slice(0, 150).map((p) => `<div class="check"><span>${esc(nameIn(p.name, p.ko, p.local))}</span><span class="why">${isPick(p.key) ? esc(groupOf(pickOf(p.key)).name) : placeReasons(p).join(', ')}</span><button class="chip" style="min-height:24px" data-hide="${esc(p.key)}">Hide</button></div>`).join('') || '<p class="hint">None in view.</p>'}</div></details></div>`;
   }
   h += '</div>';
   el.innerHTML = h;
@@ -666,10 +944,12 @@ function updatePanels() {
   el.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => { const k = b.dataset.open; S.open[k] = !S.open[k]; updatePanels(); }));
   el.querySelectorAll('[data-opt]').forEach((b) => (b.onchange = () => {
     const parts = b.dataset.opt.split('.'); let o = S.layers; while (parts.length > 1) o = o[parts.shift()]; o[parts[0]] = b.checked;
-    if (b.dataset.opt.startsWith('places.') && b.dataset.opt !== 'places.more') refreshData(); else refresh();
-    updatePanels();
+    const layer = b.dataset.opt.split('.')[0]; if (b.checked) S.layers[layer].on = true;
+    refresh(); updatePanels();
   }));
-  el.querySelectorAll('[data-blook]').forEach((b) => (b.onclick = () => { B.look = b.dataset.blook; refresh(); updatePanels(); }));
+  el.querySelectorAll('[data-aa]').forEach((b) => (b.onclick = () => { const [l, k] = b.dataset.aa.split('.'); S.layers[l][k] = !S.layers[l][k]; refresh(); updatePanels(); }));
+  el.querySelectorAll('[data-lp]').forEach((b) => (b.onclick = () => openPop(b, lineTarget(b.dataset.lp))));
+  el.querySelectorAll('[data-ip]').forEach((b) => (b.onclick = () => openPop(b, iconTarget(b.dataset.ip))));
   el.querySelectorAll('[data-bmode]').forEach((b) => (b.onclick = async () => { B.mode = b.dataset.bmode; if (B.mode === 'past') await loadHist(B.year); refresh(); updatePanels(); }));
   if ($('year')) {
     $('year').oninput = (e) => { B.year = YEARS[+e.target.value]; e.target.previousElementSibling.querySelector('strong').textContent = yearText(B.year); };
@@ -679,15 +959,31 @@ function updatePanels() {
   if ($('exag')) $('exag').onchange = (e) => { T.exag = +e.target.value; refresh(); };
   el.querySelectorAll('[data-unchoose]').forEach((b) => (b.onclick = () => { W.chosen = W.chosen.filter((x) => x !== b.dataset.unchoose); refresh(); updatePanels(); }));
   el.querySelectorAll('[data-unhideriver]').forEach((b) => (b.onclick = () => { W.hidden = W.hidden.filter((x) => x !== b.dataset.unhideriver); refresh(); updatePanels(); }));
-  el.querySelectorAll('[data-pop]').forEach((b) => (b.onclick = () => { P.popMin = +b.dataset.pop; P.popOn = true; refreshData(); updatePanels(); }));
-  if ($('popMin')) $('popMin').onchange = (e) => { P.popMin = Math.max(0, +e.target.value || 0); P.popOn = true; refreshData(); updatePanels(); };
-  el.querySelectorAll('[data-unpick]').forEach((b) => (b.onclick = () => { P.picks = P.picks.filter((x) => x.key !== b.dataset.unpick); refreshData(); updatePanels(); }));
-  el.querySelectorAll('[data-unhide]').forEach((b) => (b.onclick = () => { P.hidden = P.hidden.filter((x) => x !== b.dataset.unhide); refreshData(); updatePanels(); }));
-  el.querySelectorAll('[data-hide]').forEach((b) => (b.onclick = () => { P.hidden.push(b.dataset.hide); P.picks = P.picks.filter((x) => x.key !== b.dataset.hide); refreshData(); updatePanels(); }));
+  el.querySelectorAll('[data-unmtn]').forEach((b) => (b.onclick = () => { M.chosen = M.chosen.filter((x) => x !== b.dataset.unmtn); refresh(); updatePanels(); }));
+  el.querySelectorAll('[data-addmtn]').forEach((b) => (b.onclick = () => { if (!M.chosen.includes(b.dataset.addmtn)) M.chosen.push(b.dataset.addmtn); mtnQuery = ''; refresh(); updatePanels(); }));
+  const ms = $('mtnSearch');
+  if (ms) ms.oninput = (e) => { mtnQuery = e.target.value; const pos = e.target.selectionStart; updatePanels(); const n = $('mtnSearch'); n.focus(); n.setSelectionRange(pos, pos); };
+  if ($('mtnForm')) $('mtnForm').onsubmit = (e) => { e.preventDefault(); el.querySelector('[data-addmtn]')?.click(); };
+  el.querySelectorAll('[data-pop]').forEach((b) => (b.onclick = () => { P.popMin = +b.dataset.pop; P.popOn = true; refresh(); updatePanels(); }));
+  if ($('popMin')) $('popMin').onchange = (e) => { P.popMin = Math.max(0, +e.target.value || 0); P.popOn = true; refresh(); updatePanels(); };
+  el.querySelectorAll('[data-gname]').forEach((b) => { b.oninput = () => { P.groups.find((g) => g.id === b.dataset.gname).name = b.value; renderOverlay(); }; b.onchange = () => updatePanels(); });
+  el.querySelectorAll('[data-delgrp]').forEach((b) => (b.onclick = () => {
+    const id = b.dataset.delgrp; P.groups = P.groups.filter((g) => g.id !== id);
+    P.picks = P.picks.filter((pk) => pk.group !== id); if (P.addTo === id) P.addTo = P.groups[0].id; refresh(); updatePanels();
+  }));
+  if ($('newGroup')) $('newGroup').onclick = () => {
+    const n = P.groups.length, id = 'g' + (Math.max(0, ...P.groups.map((g) => +g.id.slice(1) || 0)) + 1);
+    P.groups.push({ id, name: 'Group ' + (n + 1), icon: { shape: SHAPES[(n + 3) % 5], color: S.palette[(n % 3) + 1] || '#1D4ED8', filled: true, size: 7 }, bold: true, italic: false });
+    P.addTo = id; updatePanels(); renderOverlay();
+    const inp = el.querySelector(`[data-gname="${id}"]`); if (inp) { inp.focus(); inp.select(); }
+  };
+  if ($('addTo')) $('addTo').onchange = (e) => { P.addTo = e.target.value; };
+  el.querySelectorAll('[data-unpick]').forEach((b) => (b.onclick = () => { P.picks = P.picks.filter((x) => x.key !== b.dataset.unpick); refresh(); updatePanels(); }));
+  el.querySelectorAll('[data-unhide]').forEach((b) => (b.onclick = () => { P.hidden = P.hidden.filter((x) => x !== b.dataset.unhide); refresh(); updatePanels(); }));
+  el.querySelectorAll('[data-hide]').forEach((b) => (b.onclick = () => { P.hidden.push(b.dataset.hide); P.picks = P.picks.filter((x) => x.key !== b.dataset.hide); refresh(); updatePanels(); }));
+  const det = el.querySelector('details.inview'); if (det) det.ontoggle = () => { S.open.inview = det.open; };
   const pick = (p) => {
-    if (!isPick(p.key)) P.picks.push({ key: p.key, name: p.name, ko: p.ko || null, local: p.local || null, at: p.at, country: p.country || '', region: p.region || '', pop: p.pop || 0, capital: !!p.capital });
-    P.hidden = P.hidden.filter((x) => x !== p.key); localQuery = ''; remote = null;
-    refreshData(); updatePanels();
+    addPick(p); localQuery = ''; remote = null; updatePanels();
     const b = map.getBounds(); if (!b.contains(p.at)) map.flyTo({ center: p.at, zoom: Math.max(map.getZoom(), 5), duration: 1500 });
   };
   el.querySelectorAll('[data-pick]').forEach((b) => (b.onclick = () => pick(data.places.find((x) => x.key === b.dataset.pick))));
@@ -702,15 +998,14 @@ function updatePanels() {
   };
   if ($('pickForm')) $('pickForm').onsubmit = (e) => { e.preventDefault(); const r = searchLocal(localQuery); if (!r.length) doWorld(); };
   if ($('worldSearch')) $('worldSearch').onclick = doWorld;
-  bindIconPicker('lay', (patch) => { Object.assign(P.icon, patch); refreshData(); updatePanels(); });
-  bindIconPicker('cap', (patch) => { Object.assign(P.capIcon, patch); refreshData(); updatePanels(); });
 }
+let mtnQuery = '';
 function updateVisible() {
   if (!data.visibleAll) return;
   let b; try { b = map.getBounds(); } catch { return; }
   const before = data.visible.length;
   data.visible = data.visibleAll.filter((p) => b.contains(p.at));
-  const c = document.querySelector('[data-open="places"]'); if (c) c.previousElementSibling.textContent = data.visible.length + ' in view';
+  const c = document.querySelector('[data-open="places"]'); if (c && S.layers.places.on) c.nextElementSibling.textContent = data.visible.length + ' in view';
   if (S.open.places && before !== data.visible.length && !document.activeElement?.closest?.('#layers')) updatePanels();
 }
 map.on('moveend', () => { updateVisible(); viewInfo(); });
@@ -718,7 +1013,7 @@ map.on('moveend', () => { updateVisible(); viewInfo(); });
 // ---------- Right panel ----------
 function updateRight() {
   $('styles').innerHTML = Object.entries(STYLES).map(([k, st]) => `<button data-style="${k}" class="${S.style === k ? 'on' : ''}"><i style="background:linear-gradient(90deg,${st.swatch[0]} 50%,${st.swatch[1]} 50%);border:1px solid #DDE2DF"></i>${st.name}</button>`).join('');
-  $('styles').querySelectorAll('[data-style]').forEach((b) => (b.onclick = () => { S.style = b.dataset.style; updateRight(); refresh(); }));
+  $('styles').querySelectorAll('[data-style]').forEach((b) => (b.onclick = () => { S.style = b.dataset.style; updateRight(); refresh(); updatePanels(); }));
   $('optGrat').checked = S.grat; $('optLegend').checked = S.legend; $('optSources').checked = S.sources;
   document.querySelectorAll('#lang button').forEach((b) => b.classList.toggle('on', b.dataset.v === S.lang));
   $('title').value = S.title;
@@ -729,14 +1024,17 @@ $('optLegend').onchange = (e) => { S.legend = e.target.checked; renderOverlay();
 $('optSources').onchange = (e) => { S.sources = e.target.checked; renderOverlay(); };
 document.querySelectorAll('#lang button').forEach((b) => (b.onclick = () => { S.lang = b.dataset.v; updateRight(); refresh(); updatePanels(); renderInspector(); }));
 $('title').oninput = (e) => { S.title = e.target.value; renderOverlay(); };
-$('vNorth').onclick = () => map.easeTo({ bearing: 0, duration: 800 });
-$('vFlat').onclick = () => map.easeTo({ pitch: 0, duration: 800 });
-$('vWorld').onclick = () => map.flyTo({ zoom: 1.6, pitch: 0, bearing: 0, duration: 1500 });
+$('vReset').onclick = () => map.easeTo({ bearing: 0, pitch: 0, duration: 800 });
+$('vWorld').onclick = () => map.flyTo({ zoom: 1.7, pitch: 0, bearing: 0, duration: 1500 });
+$('btnHelp').onclick = () => $('dlgHelp').showModal();
 document.addEventListener('keydown', (e) => {
   if (e.target.closest('input,textarea,select')) return;
-  if ((e.ctrlKey || e.metaKey) && e.key === 'z') { const id = undo.pop(); if (id) { S.drawings = S.drawings.filter((d) => d.id !== id); if (sel && sel.id === id) sel = null; refreshData(); renderInspector(); } e.preventDefault(); }
-  if (e.key === 'Escape') { setTool('select'); sel = null; refreshData(); renderInspector(); }
-  if ((e.key === 'Delete' || e.key === 'Backspace') && sel && sel.type === 'drawing') { S.drawings = S.drawings.filter((d) => d.id !== sel.id); sel = null; refreshData(); renderInspector(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') { const id = undo.pop(); if (id) { S.drawings = S.drawings.filter((d) => d.id !== id); sel = null; selMore = []; refreshData(); renderInspector(); } e.preventDefault(); }
+  if (e.key === 'Escape') { if (popCtx) return closePop(); setTool('select'); sel = null; selMore = []; refreshData(); renderInspector(); }
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    const ids = new Set(selItems().filter((s) => s.type === 'drawing').map((s) => s.id));
+    if (ids.size) { S.drawings = S.drawings.filter((d) => !ids.has(d.id)); sel = null; selMore = []; refreshData(); renderInspector(); }
+  }
 });
 
 // ---------- Export ----------
@@ -763,20 +1061,22 @@ async function exportPng(scale) {
   const halo = (t, x, y) => { ctx.lineJoin = 'round'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 5; ctx.strokeText(t, x, y); ctx.fillText(t, x, y); };
   ctx.fillStyle = '#14201A'; ctx.font = font(700, 22); ctx.fillText(S.title, 16, 38);
   if (S.legend) {
-    const items = legendItems(), w = 180, h = 12 + items.length * 20, x = 12, y = src.clientHeight - 30 - h;
+    const items = legendItems(), w = 200, h = 12 + items.length * 20, x = 12, y = src.clientHeight - 30 - h;
     if (items.length) {
       ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.strokeStyle = '#E6E9E7'; ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke();
-      items.forEach(([, t], i) => {
-        const yy = y + 16 + i * 20, it = legendItems()[i][0];
-        ctx.save(); const m = it.match(/#[0-9A-Fa-f]{6}/g) || ['#888888'];
-        if (it.includes('<img')) { const ic = t === 'Capital' ? S.layers.places.capIcon : S.layers.places.icon; const im = makeIcon(iconId(ic)); const c2 = document.createElement('canvas'); c2.width = c2.height = 64; c2.getContext('2d').putImageData(im, 0, 0); ctx.drawImage(c2, x + 12, yy - 9, 18, 18); }
-        else if (it.includes('gradient')) { const g = ctx.createLinearGradient(x + 10, 0, x + 32, 0); ['#A9C98F', '#E9E0A7', '#BE916A', '#E4E1DC'].forEach((c, j) => g.addColorStop(j / 3, c)); ctx.fillStyle = g; ctx.fillRect(x + 10, yy - 5, 22, 10); }
-        else if (it.includes('background')) { ctx.globalAlpha = 0.3; ctx.fillStyle = m[0]; ctx.fillRect(x + 10, yy - 5, 22, 10); }
+      items.forEach((it, i) => {
+        const yy = y + 16 + i * 20; ctx.save();
+        if (it.kind === 'icon') { const c2 = document.createElement('canvas'); c2.width = c2.height = 64; c2.getContext('2d').putImageData(makeIcon(iconId(it.ic)), 0, 0); ctx.drawImage(c2, x + 12, yy - 9, 18, 18); }
+        else if (it.kind === 'grad') { const g = ctx.createLinearGradient(x + 10, 0, x + 32, 0); ['#A9C98F', '#E9E0A7', '#BE916A', '#E4E1DC'].forEach((c, j) => g.addColorStop(j / 3, c)); ctx.fillStyle = g; ctx.fillRect(x + 10, yy - 5, 22, 10); }
+        else if (it.kind === 'swatch') { ctx.globalAlpha = it.alpha; ctx.fillStyle = it.color; ctx.fillRect(x + 10, yy - 5, 22, 10); }
         else {
-          if (it.includes('box-shadow')) { ctx.strokeStyle = STYLES[S.style].band; ctx.globalAlpha = 1; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(x + 10, yy); ctx.lineTo(x + 32, yy); ctx.stroke(); ctx.globalAlpha = 1; }
-          ctx.strokeStyle = m[0]; ctx.lineWidth = it.includes('box-shadow') ? 1.2 : 2; if (it.includes('dashed')) ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(x + 10, yy); ctx.lineTo(x + 32, yy); ctx.stroke();
+          const v = it.v, lw = Math.max(1, Math.min(3, v.width * 1.2));
+          if (v.style === 'band') { ctx.strokeStyle = STYLES[S.style].band; ctx.lineWidth = lw * 3 + 4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x + 12, yy); ctx.lineTo(x + 30, yy); ctx.stroke(); }
+          ctx.lineCap = v.style === 'dotted' ? 'round' : 'butt'; ctx.strokeStyle = v.color; ctx.lineWidth = lw;
+          if (v.style === 'dashed') ctx.setLineDash([lw * 3, lw * 2]); else if (v.style === 'dotted') ctx.setLineDash([0.01, lw * 2.2]);
+          ctx.beginPath(); ctx.moveTo(x + 10, yy); ctx.lineTo(x + 32, yy); ctx.stroke();
         }
-        ctx.restore(); ctx.fillStyle = '#14201A'; ctx.font = font(500, 12); ctx.fillText(t, x + 42, yy + 4);
+        ctx.restore(); ctx.fillStyle = '#14201A'; ctx.font = font(500, 12); ctx.fillText(it.label, x + 42, yy + 4);
       });
     }
   }
@@ -788,7 +1088,7 @@ $('expSize').onchange = expInfo;
 $('btnExport').onclick = () => { $('expMsg').textContent = ''; expInfo(); $('dlgExport').showModal(); };
 $('doExport').onclick = async () => {
   $('expMsg').textContent = 'Preparing…';
-  if (sel) { sel = null; refreshData(); renderInspector(); }
+  if (sel) { sel = null; selMore = []; refreshData(); renderInspector(); }
   if (tool !== 'select') setTool('select');
   try {
     const blob = await exportPng(+$('expSize').value);
@@ -814,21 +1114,36 @@ $('btnMaps').onclick = () => {
   $('mapsList').querySelectorAll('[data-del-map]').forEach((b) => (b.onclick = () => { list.splice(+b.dataset.delMap, 1); storeMaps(list); $('btnMaps').onclick(); }));
   if (!$('dlgMaps').open) $('dlgMaps').showModal();
 };
+// Maps saved by v1.0 open too: their border look and place picks are carried over.
+function migrate(st) {
+  st = JSON.parse(JSON.stringify(st));
+  if (st.lang === 'both') st.lang = 'en';
+  const L = st.layers || {};
+  if ((st.v || 2) < 3) {
+    if (L.borders) { L.borders.line = { color: null, style: L.borders.look === 'dashed' ? 'dashed' : 'band', width: 0.9 }; L.borders.countries = true; L.borders.provNames = !!L.borders.provinces; }
+    if (L.places && L.places.capIcon && L.places.capIcon.on === false) L.places.capIcon = { ...L.places.icon };
+  }
+  return st;
+}
 async function openState(st) {
   const d = defaultState();
-  if (st.lang === 'both') st = { ...st, lang: 'en' };
+  st = migrate(st);
   S = { ...d, ...st, layers: Object.fromEntries(Object.entries(d.layers).map(([k, v]) => [k, { ...v, ...((st.layers || {})[k] || {}) }])) };
-  nextId = Math.max(1, ...S.drawings.map((x) => x.id + 1)); sel = null;
+  S.v = 3; S.palette = S.palette || [...PALETTE];
+  const P = S.layers.places; if (!P.groups || !P.groups.length) P.groups = d.layers.places.groups;
+  for (const pk of P.picks) if (!P.groups.some((g) => g.id === pk.group)) pk.group = P.groups[0].id;
+  if (!P.groups.some((g) => g.id === P.addTo)) P.addTo = P.groups[0].id;
+  nextId = Math.max(1, ...S.drawings.map((x) => x.id + 1)); sel = null; selMore = []; closePop();
   if (S.layers.borders.mode === 'past') await loadHist(S.layers.borders.year);
   map.jumpTo(S.camera); updateRight(); updatePanels(); renderInspector(); refresh();
 }
-$('btnNew').onclick = async () => { const d = defaultState(); d.title = 'Untitled map'; d.camera = { center: [127, 37], zoom: 1.6, bearing: 0, pitch: 0 }; d.layers.borders.mode = 'today'; await openState(d); };
+$('btnNew').onclick = async () => { await openState(defaultState()); };
 
 // ---------- Start ----------
 setTool('select'); updateRight(); renderOverlay();
 (async () => {
   try {
-    await Promise.all([loadBase(), loadHist(S.layers.borders.year)]);
+    await Promise.all([loadBase(), S.layers.borders.mode === 'past' ? loadHist(S.layers.borders.year) : null]);
     map.once('idle', () => setStatus(''));
     refresh(); updatePanels(); viewInfo();
     setTimeout(() => { if ($('status').textContent) setStatus('The map is taking a while. If it stays blank, check your internet connection.'); }, 12000);

@@ -1,3 +1,20 @@
+# Atlas Maker (v1.1)
+
+Live site: https://haekyoungkim0122-wq.github.io/atlas-maker/
+The previous version, v1.0, is still at https://haekyoungkim0122-wq.github.io/atlas-maker/v1.0/ (its files are in `v1.0/`; it shares `data/` and `lib/`). It is also saved as the `v1.0` branch.
+
+## What changed in v1.1
+- Opens on a clean map titled "My Map": today's country borders and names, every other layer off.
+- Tidier layers panel: one switch per layer, click a layer's name to fold it, options appear only when ticked, and icon buttons on the right open small editors.
+- Borders: Countries and Provinces and states, each with a line-style button (colour, style, width) and an "Aa" names button.
+- Mountain ranges: "Show only my chosen mountain ranges".
+- Places: "by population" (over N), "Capitals", "Major Cities", each with its own icon; your own place groups, each with its own icon and text style, named in the legend automatically.
+- Line and icon editors with a shared colour memory: your own colours replace red, then green, blue and white (saved with the map).
+- Toolbar: the style row is gone; "Curved Line"; lines snap to labelled places (hold Alt to stop snapping).
+- Ctrl+click selects several things of the same kind to edit together. Pins show their latitude and longitude.
+- A "?" button explains where each layer's features come from and what the zoom number means.
+- Fixes: a pale strip of sea across South America at zoom 2 to 3 (the zoomed-out sea is now cut into 10° squares); duplicate labels like Ürümqi and Urumqi (OpenStreetMap towns already shown from your list are skipped); search ignores accents; Major Cities now include the world's top cities (Tokyo, Paris, London and others had a wrong rank).
+
 # Atlas Maker (v0.2, globe version)
 
 A map maker for history and geography. You turn and zoom a globe, choose what appears, and export a picture.

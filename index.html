@@ -13,10 +13,11 @@
 <body>
 <header class="top">
   <span class="logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#15803D" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>Atlas Maker</span>
-  <input id="title" class="title" aria-label="Map title" value="Europe after the Congress of Vienna">
+  <input id="title" class="title" aria-label="Map title" value="My Map">
   <div class="seg" id="lang" role="group" aria-label="Label language">
     <button data-v="en">English</button><button data-v="ko">한국어</button><button data-v="local">Local</button>
   </div>
+  <button id="btnHelp" class="helpbtn" title="How this map works" aria-label="How this map works">?</button>
   <button id="btnNew" class="ghost">New</button>
   <button id="btnMaps" class="ghost">My maps</button>
   <button id="btnSave" class="ghost">Save</button>
@@ -41,7 +42,6 @@
 
   <main class="stage">
     <div class="toolbar" role="toolbar" aria-label="Drawing tools" id="tools"></div>
-    <div class="stylebar" id="stylebar" hidden></div>
     <div class="mapwrap" id="mapwrap">
       <div id="map" aria-label="Map"></div>
       <div id="mapTitle" class="maptitle"></div>
@@ -62,15 +62,14 @@
     <section>
       <h2>View</h2>
       <div class="row">
-        <button class="chip" id="vNorth">North up</button>
-        <button class="chip" id="vFlat">Look straight down</button>
+        <button class="chip" id="vReset" title="Turn north back up and remove any tilt">Reset view</button>
         <button class="chip" id="vWorld">Whole globe</button>
       </div>
       <span class="hint" id="viewInfo"></span>
     </section>
     <section id="inspector">
       <h2>Selected</h2>
-      <p class="hint">Click a place, a label, a river or a drawing on the map to edit it here.</p>
+      <p class="hint">Click a place, a label, a river or a drawing on the map to edit it here. Ctrl+click adds more of the same kind.</p>
     </section>
   </aside>
 </div>
@@ -91,6 +90,36 @@
     <p class="hint">Maps are saved in this browser only.</p>
     <div id="mapsList"></div>
     <div class="row end"><button value="close" class="ghost">Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgHelp">
+  <form method="dialog" class="dlg help">
+    <h2>How this map works</h2>
+    <h3>Where each layer comes from</h3>
+    <table>
+      <tr><th>Layer</th><th>How things are chosen</th></tr>
+      <tr><td>Borders, today</td><td>OpenStreetMap (map tiles from December 2026).</td></tr>
+      <tr><td>Borders, in history</td><td>historical-basemaps, a volunteer project: 49 snapshots from 3000 BC to 2010. Approximate, best for overviews.</td></tr>
+      <tr><td>Places: by population</td><td>Natural Earth's population estimates for each city and its suburbs (mostly from the 2010s).</td></tr>
+      <tr><td>Capitals</td><td>Today's capitals, from Natural Earth, even on past maps.</td></tr>
+      <tr><td>Major Cities</td><td>Natural Earth's ranking of how important a city is on a world map. Cartographers set it, not only by size. Major Cities are the top 3 of its 11 levels (about 190 cities).</td></tr>
+      <tr><td>All towns and villages</td><td>OpenStreetMap. More appear as you zoom in, so they never crowd. A town already shown from your list is not repeated.</td></tr>
+      <tr><td>Rivers</td><td>Natural Earth when zoomed out, OpenStreetMap from zoom 5.</td></tr>
+      <tr><td>Mountain ranges</td><td>Natural Earth's named mountain regions.</td></tr>
+      <tr><td>Terrain</td><td>Satellite elevation data (AWS Terrain Tiles).</td></tr>
+      <tr><td>Forests, ice, sand</td><td>OpenStreetMap land cover. Forests and deserts from about zoom 7, ice earlier.</td></tr>
+    </table>
+    <h3>What the zoom number means</h3>
+    <p class="hint">The zoom is shown under View on the right. Each step up doubles the scale.</p>
+    <table>
+      <tr><td>1–2</td><td>the whole globe</td></tr><tr><td>3</td><td>a continent</td></tr><tr><td>5</td><td>a country the size of Korea</td></tr><tr><td>8</td><td>a province</td></tr><tr><td>11</td><td>a city</td></tr>
+    </table>
+    <h3>Moving around</h3>
+    <p class="hint">Drag to turn the globe; scroll to zoom. Right-drag (or Ctrl+drag) to rotate and tilt; with Terrain and 3D mountains on, tilting shows the mountains in 3D. The compass under the + and − buttons shows where north is: click it to face north again.</p>
+    <p class="hint">Names keep their accents (Ürümqi, São Paulo), and you can search without them (urumqi, sao paulo).</p>
+    <p class="hint">The previous version is still at <a href="v1.0/">Atlas Maker v1.0</a>.</p>
+    <div class="row end"><button value="close" class="primary">Close</button></div>
   </form>
 </dialog>
 
