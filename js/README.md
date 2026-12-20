@@ -10,7 +10,7 @@ in its own file, so a later change to one doesn't ripple through the others.
 | `paths.js` | Changes a stored path: new path, move a point or handle, add or delete a point, corner/smooth, convert v1 lines | No |
 | `pathEditor.js` | Mouse and touch: the pen tool, dragging points and handles, the overlay of points and handles | Yes |
 | `history.js` | Undo and redo of any change (copies of the map state) | No |
-| `areas.js` | Country, province and past-country shapes, their keys, and the colours you give them | No (gives styles to `app.js`) |
+| `areas.js` | Country, province and past-country shapes, their keys, the colours you give them, and joined areas (merged with polygon-clipping, `lib/polygon-clipping.min.js`) | No (gives styles to `app.js`) |
 
 ## A path, as it is saved
 

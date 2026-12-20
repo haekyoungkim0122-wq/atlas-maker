@@ -9,7 +9,8 @@ Earlier versions are still online: v1.1 at https://haekyoungkim0122-wq.github.io
 - **Countries tool:** click a country, a province or state, or a past country to give it a fill colour and its own outline. Past countries keep their colour in every year. Shapes from Natural Earth (`data/areas/`).
 - **Undo and redo for every change** (Ctrl+Z, Ctrl+Y, or the arrows in the toolbar).
 - The soft band behind country borders now has its own colour in the border style editor.
-- Snapping to labelled places is three times weaker (4 pixels instead of 12).
+- Snapping: a point jumps to a labelled place only when the mouse is on its icon or within 4 pixels of the icon's edge, measured from the place's coordinates (labels no longer pull).
+- Several countries, provinces or past countries styled together become one joined shape: one fill, and an outline only around the outside. "Split apart" separates them again.
 - Places → "Add a place by latitude and longitude": it behaves like a place added from search (label, icon, group).
 - Old maps open with their lines and curved lines turned into editable lines.
 - The drawing code is split into small files in `js/`; see `js/README.md` for how they fit together and where planned upgrades go.
