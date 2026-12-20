@@ -1,7 +1,13 @@
-// Atlas Maker v1.1: a globe you can turn and zoom, built on MapLibre GL JS.
+// Atlas Maker v3.0: a globe you can turn and zoom, built on MapLibre GL JS.
 // Base map detail comes from OpenStreetMap vector tiles (OpenFreeMap), terrain from
 // AWS Terrain Tiles, and past borders, mountain ranges and the place list from files in data/.
+// Drawings and their maths live in js/ (see js/README.md for how the pieces fit together).
 import * as maplibregl from './lib/maplibre-gl.mjs';
+import { samplePath } from './js/geo/curves.js';
+import * as Paths from './js/paths.js';
+import { createPathEditor } from './js/pathEditor.js';
+import { createHistory } from './js/history.js';
+import * as Areas from './js/areas.js';
 
 // ---------- Settings you may want to change ----------
 const TILES = 'https://tiles.openfreemap.org/planet';
@@ -23,12 +29,12 @@ const STYLES = {
 
 // ---------- State ----------
 const defaultState = () => ({
-  v: 3, title: 'My Map', lang: 'en', style: 'textbook', grat: false, legend: true, sources: true,
+  v: 4, title: 'My Map', lang: 'en', style: 'textbook', grat: false, legend: true, sources: true,
   camera: { center: [60, 25], zoom: 1.7, bearing: 0, pitch: 0 },
   palette: [...PALETTE], palMem: 0,
   layers: {
     borders: { on: true, mode: 'today', year: 1815, countries: true, names: true, provinces: false, provNames: false, fill: false,
-      line: { color: null, style: 'band', width: 0.9 }, provLine: { color: null, style: 'dashed', width: 0.8 } },
+      line: { color: null, style: 'band', width: 0.9, band: null }, provLine: { color: null, style: 'dashed', width: 0.8 } },
     water: { on: false, seaFloor: false, rivers: true, riverNames: true, small: false, seaNames: true, hidden: [], onlyChosen: false, chosen: [], line: { color: null, style: 'solid', width: 1.1 } },
     terrain: { on: false, shade: 0.35, colors: false, three: false, exag: 1.5 },
     cover: { on: false, wood: true, ice: true, sand: true },
@@ -45,12 +51,14 @@ const defaultState = () => ({
   open: { borders: true },
   labels: {},   // 'group:name' -> {text,size,bold,italic,hidden}
   icons: {},    // place key -> {shape,color,filled,size}
-  drawings: []
+  areas: {},    // area key ('c:KOR', 'p:KR-11', 'h:Joseon') -> {fill, opacity, line, c}  (see js/areas.js)
+  drawings: []  // pins, texts and paths (lines and shapes, see js/paths.js)
 });
 let S = defaultState();
-let tool = 'select', sel = null, selMore = [], pending = null, snapAt = null, localQuery = '', remote = null, goList = null, nextId = 1;
-const undo = [];
+let tool = 'select', sel = null, selMore = [], snapAt = null, localQuery = '', remote = null, goList = null, nextId = 1, areaLevel = 'c';
 const data = { places: [], hist: null, histYear: null, visible: [], mtns: [] };
+const EMPTY = { type: 'FeatureCollection', features: [] };
+let editor = null, history = null; // set up once the map exists
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmtPop = (n) => (n >= 1e6 ? +(n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n));
@@ -104,7 +112,7 @@ function lineSvg(v, W = 24, H = 14, curve = false) {
   const sw = Math.max(1, Math.min(W > 40 ? 6 : 3, v.width * (W > 40 ? 1.4 : 1.2))), y = H / 2;
   const d = curve ? `M3 ${H - 3} Q ${W / 2} ${H / 2 - H * 0.9 * (v.bend ?? 0.3) * 2} ${W - 3} ${H - 3}` : `M3 ${y} L${W - 3} ${y}`;
   const dash = v.style === 'dashed' ? `stroke-dasharray="${sw * 3} ${sw * 2}"` : v.style === 'dotted' ? `stroke-dasharray="0.01 ${sw * 2.2}" stroke-linecap="round"` : '';
-  const band = v.style === 'band' ? `<path d="${d}" stroke="${STYLES[S.style].band}" stroke-width="${sw * 3 + 4}" fill="none" stroke-linecap="round"/>` : '';
+  const band = v.style === 'band' ? `<path d="${d}" stroke="${v.band || STYLES[S.style].band}" stroke-width="${sw * 3 + 4}" fill="none" stroke-linecap="round"/>` : '';
   const c = v.color === '#FFFFFF' ? '#FFFFFF" style="filter:drop-shadow(0 0 1px #000)' : v.color;
   const head = (x, dir) => `<path d="M${x} ${y} l${-dir * (4 + sw)} ${-(3 + sw)} l0 ${2 * (3 + sw)}z" fill="${c}"/>`;
   const heads = !curve && v.head ? (v.head === 'end' || v.head === 'both' ? head(W - 1, 1) : '') + (v.head === 'start' || v.head === 'both' ? head(1, -1) : '') : '';
@@ -129,7 +137,7 @@ async function loadHist(year) {
   const labels = [];
   for (const f of fc.features) {
     const p = f.properties; if (!p.NAME) continue;
-    p.color = FILLS[hash(p.SUBJECTO || p.NAME) % FILLS.length];
+    p.color = FILLS[hash(p.SUBJECTO || p.NAME) % FILLS.length]; p.k = 'h:' + p.NAME;
     const pt = labelPoint(f.geometry); if (pt) labels.push({ type: 'Feature', properties: { name: p.NAME, 'name:en': p.NAME, area: pt[2] }, geometry: { type: 'Point', coordinates: [pt[0], pt[1]] } });
   }
   data.hist = fc; data.histLabels = { type: 'FeatureCollection', features: labels }; data.histYear = year;
@@ -222,38 +230,35 @@ function notHidden(list, field = 'name') { return list.length ? ['!', ['in', ['c
 // ---------- Selection (Ctrl+click adds things of the same kind) ----------
 function selItems() { return sel ? [sel, ...selMore] : []; }
 function drawingOf(s) { return s && s.type === 'drawing' ? S.drawings.find((x) => x.id === s.id) : null; }
-// Kinds that can be selected together: unlabelled pins; labelled pins with labelled places; texts; lines; curved lines
+// Kinds that can be selected together: unlabelled pins; labelled pins with labelled places; texts; lines; shapes; areas
 function kindOf(s) {
   if (!s) return null;
   if (s.type === 'place') return 'labelled';
+  if (s.type === 'area') return 'area';
   const d = drawingOf(s); if (!d) return null;
   if (d.type === 'pin') return d.text ? 'labelled' : 'pin';
+  if (d.type === 'path') return d.closed ? 'shape' : 'line';
   return d.type;
 }
-const KIND_NAME = { labelled: 'labelled places and pins', pin: 'pins without labels', text: 'texts', line: 'lines', curve: 'curved lines' };
+const KIND_NAME = { labelled: 'labelled places and pins', pin: 'pins without labels', text: 'texts', line: 'lines', shape: 'shapes', area: 'countries, provinces or past countries' };
 const sameItem = (a, b) => a.type === b.type && (a.type === 'drawing' ? a.id === b.id : a.key === b.key);
+const selectedPath = () => { const d = !selMore.length && drawingOf(sel); return d && d.type === 'path' ? d : null; };
 
 // ---------- Drawings ----------
-function curveCoords(a, b, bend) {
-  let [x1, y1] = a, [x2, y2] = b;
-  if (x2 - x1 > 180) x2 -= 360; else if (x1 - x2 > 180) x2 += 360;
-  if (!bend) return [[x1, y1], [x2, y2]];
-  const k = Math.cos(((y1 + y2) / 2) * Math.PI / 180), dx = (x2 - x1) * k, dy = y2 - y1;
-  const cx = (x1 + x2) / 2 - (dy * bend) / k, cy = (y1 + y2) / 2 + dx * bend, out = [];
-  for (let i = 0; i <= 48; i++) { const t = i / 48, u = 1 - t; out.push([u * u * x1 + 2 * u * t * cx + t * t * x2, u * u * y1 + 2 * u * t * cy + t * t * y2]); }
-  return out;
-}
+// Paths are stored as points and handles (js/paths.js) and turned into map lines here, on every redraw.
 function bearing(p, q) { const k = Math.cos(((p[1] + q[1]) / 2) * Math.PI / 180); return (Math.atan2((q[0] - p[0]) * k, q[1] - p[1]) * 180) / Math.PI; }
 function drawingFeatures() {
-  const lines = [], points = [], selIds = new Set(selItems().filter((s) => s.type === 'drawing').map((s) => s.id));
+  const lines = [], fills = [], points = [], selIds = new Set(selItems().filter((s) => s.type === 'drawing').map((s) => s.id));
   for (const d of S.drawings) {
     const props = { id: d.id, color: d.color, width: d.width, dash: d.dash, sel: selIds.has(d.id) ? 1 : 0 };
-    if (d.type === 'line' || d.type === 'curve') {
-      const c = curveCoords(d.a, d.b, d.type === 'curve' ? d.bend : 0);
-      lines.push({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: c } });
-      const n = c.length, hs = 0.55 + d.width * 0.12;
-      if (d.head === 'end' || d.head === 'both') points.push({ type: 'Feature', properties: { ...props, kind: 'head', rot: bearing(c[n - 2], c[n - 1]), hs }, geometry: { type: 'Point', coordinates: c[n - 1] } });
-      if (d.head === 'start' || d.head === 'both') points.push({ type: 'Feature', properties: { ...props, kind: 'head', rot: bearing(c[1], c[0]), hs }, geometry: { type: 'Point', coordinates: c[0] } });
+    if (d.type === 'path') {
+      const c = samplePath(d).coords, n = c.length;
+      if (n < 2) continue;
+      if (d.closed && d.fill) fills.push({ type: 'Feature', properties: { ...props, fc: d.fill.color, fo: d.fill.opacity }, geometry: { type: 'Polygon', coordinates: [c] } });
+      if (!d.closed || d.width > 0) lines.push({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: c } });
+      const hs = 0.55 + d.width * 0.12;
+      if (!d.closed && (d.head === 'end' || d.head === 'both')) points.push({ type: 'Feature', properties: { ...props, kind: 'head', rot: bearing(c[n - 2], c[n - 1]), hs }, geometry: { type: 'Point', coordinates: c[n - 1] } });
+      if (!d.closed && (d.head === 'start' || d.head === 'both')) points.push({ type: 'Feature', properties: { ...props, kind: 'head', rot: bearing(c[1], c[0]), hs }, geometry: { type: 'Point', coordinates: c[0] } });
     } else if (d.type === 'pin') {
       const bold = d.bold ?? true;
       points.push({ type: 'Feature', properties: { ...props, kind: 'pin', icon: iconId({ shape: d.shape || 'circle', color: d.color, filled: d.filled ?? true }), isz: (d.isize || 7) / 12, txt: d.text || '', ts: d.size || 13, tf: bold ? (d.italic ? 'bi' : 'b') : d.italic ? 'i' : 'r' }, geometry: { type: 'Point', coordinates: d.a } });
@@ -261,9 +266,9 @@ function drawingFeatures() {
       points.push({ type: 'Feature', properties: { ...props, kind: 'text', txt: d.text || 'Text', ts: d.size || 16, tf: d.bold ? (d.italic ? 'bi' : 'b') : d.italic ? 'i' : 'r' }, geometry: { type: 'Point', coordinates: d.a } });
     }
   }
-  if (pending) points.push({ type: 'Feature', properties: { kind: 'pending' }, geometry: { type: 'Point', coordinates: pending } });
   if (snapAt) points.push({ type: 'Feature', properties: { kind: 'snap' }, geometry: { type: 'Point', coordinates: snapAt } });
-  return { lines: { type: 'FeatureCollection', features: lines }, points: { type: 'FeatureCollection', features: points } };
+  const fc = (f) => ({ type: 'FeatureCollection', features: f });
+  return { lines: fc(lines), fills: fc(fills), points: fc(points) };
 }
 
 // ---------- Line styles for map layers ----------
@@ -276,8 +281,8 @@ function styledLine(add, id, base, cfg, color, extra = {}) {
 }
 // The soft band under country borders: opaque and drawn under the hill shading, so the relief
 // still shows through it and overlapping pieces of line don't make darker spots.
-function borderBand(add, st, id, base) {
-  add({ id: id + '-band', type: 'line', ...base, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': st.band, 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 2.5, 6, 6, 10, 10] } });
+function borderBand(add, color, id, base) {
+  add({ id: id + '-band', type: 'line', ...base, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': color, 'line-width': ['interpolate', ['linear'], ['zoom'], 1, 2.5, 6, 6, 10, 10] } });
 }
 const LAND2 = ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1], ['!=', ['get', 'disputed'], 1]];
 
@@ -300,9 +305,15 @@ function buildStyle() {
     oceanLow: { type: 'geojson', data: 'data/ocean_tiles.json' },
     grat: { type: 'geojson', data: graticule() }
   };
-  const dr = drawingFeatures();
+  const dr = drawingFeatures(), ed = editor ? editor.features() : { pts: EMPTY, lines: EMPTY };
   sources.drawLines = { type: 'geojson', data: dr.lines };
+  sources.drawFills = { type: 'geojson', data: dr.fills };
   sources.drawPoints = { type: 'geojson', data: dr.points };
+  sources.editPts = { type: 'geojson', data: ed.pts };
+  sources.editLines = { type: 'geojson', data: ed.lines };
+  // Countries and provinces as shapes (js/areas.js), for selecting and restyling them
+  sources.areaC = { type: 'geojson', data: Areas.countriesFC() };
+  sources.areaP = { type: 'geojson', data: Areas.provincesFC() };
   if (L.terrain.on && L.terrain.three) sources.dem3d = { type: 'raster-dem', tiles: [DEM], tileSize: 256, maxzoom: 14, encoding: 'terrarium' };
   const B = L.borders;
   const past = B.on && B.mode === 'past' && data.hist;
@@ -328,13 +339,22 @@ function buildStyle() {
   }
   if (W.on && W.seaFloor) water(); // sea drawn under the shading, so the sea floor shows
   if (B.on && B.countries && B.line.style === 'band') {
-    if (B.mode === 'today') borderBand(add, st, 'borders', { ...today, filter: LAND2 });
-    else if (past) borderBand(add, st, 'hist-line', { source: 'hist' });
+    const band = B.line.band || st.band;
+    if (B.mode === 'today') borderBand(add, band, 'borders', { ...today, filter: LAND2 });
+    else if (past) borderBand(add, band, 'hist-line', { source: 'hist' });
   }
   if (L.terrain.on && L.terrain.shade > 0) add({ id: 'shade', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': L.terrain.shade, 'hillshade-shadow-color': '#4A4237', 'hillshade-highlight-color': '#FFFFFF', 'hillshade-accent-color': '#5A5045' } });
+  const relief = L.terrain.on && L.terrain.colors ? 0.5 : 1;
+  const AH = Areas.styleExprs(S.areas, 'h', B.fill ? { color: ['coalesce', ['get', 'color'], 'rgba(0,0,0,0)'], opacity: st.histAlpha * relief } : null);
   if (past) {
-    if (B.fill) add({ id: 'hist-fill', type: 'fill', source: 'hist', paint: { 'fill-color': ['coalesce', ['get', 'color'], 'rgba(0,0,0,0)'], 'fill-opacity': st.histAlpha * (L.terrain.on && L.terrain.colors ? 0.5 : 1) } });
+    if (B.fill || AH.filledKeys.length) add({ id: 'hist-fill', type: 'fill', source: 'hist', ...(B.fill ? {} : { filter: ['in', ['get', 'k'], ['literal', AH.filledKeys]] }), paint: { 'fill-color': AH.fillColor, 'fill-opacity': AH.fillOpacity } });
     if (B.countries) styledLine(add, 'hist-line', { source: 'hist' }, B.line, bColor);
+  }
+  // Your colours for countries and provinces today: under the sea, so coasts stay crisp
+  const AC = Areas.styleExprs(S.areas, 'c'), AP = Areas.styleExprs(S.areas, 'p');
+  if (B.mode === 'today') {
+    if (AC.filledKeys.length) add({ id: 'area-fill-c', type: 'fill', source: 'areaC', filter: ['in', ['get', 'k'], ['literal', AC.filledKeys]], paint: { 'fill-color': AC.fillColor, 'fill-opacity': AC.fillOpacity } });
+    if (AP.filledKeys.length) add({ id: 'area-fill-p', type: 'fill', source: 'areaP', filter: ['in', ['get', 'k'], ['literal', AP.filledKeys]], paint: { 'fill-color': AP.fillColor, 'fill-opacity': AP.fillOpacity } });
   }
   const M = L.mountains;
   const mtnFilter = ['all', notHidden([...M.hidden, ...lab('m', 12, 'i').hidden]), M.onlyChosen ? ['in', ['coalesce', ['get', 'name'], ''], ['literal', M.chosen]] : true];
@@ -363,6 +383,13 @@ function buildStyle() {
       add({ id: 'borders-disputed', type: 'line', ...today, filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1], ['==', ['get', 'disputed'], 1]], paint: { 'line-color': bColor, 'line-width': zw(B.line.width), 'line-dasharray': [2, 2] } });
     }
   }
+  // Your outlines for countries, provinces and past countries, above the ordinary borders
+  const areaLines = (A, source, prefix) => { for (const l of A.lines) add({ id: `area-line-${prefix}-${l.style}`, type: 'line', source, filter: ['in', ['get', 'k'], ['literal', l.keys]], layout: { 'line-join': 'round', 'line-cap': l.style === 'dotted' ? 'round' : 'butt' }, paint: { 'line-color': l.color, 'line-width': ['interpolate', ['linear'], ['zoom'], 1, ['*', l.width, 0.55], 6, l.width, 10, ['*', l.width, 1.55]], ...(dashOf(l.style) ? { 'line-dasharray': dashOf(l.style) } : {}) } }); };
+  if (B.mode === 'today') { areaLines(AC, 'areaC', 'c'); areaLines(AP, 'areaP', 'p'); } else if (past) areaLines(AH, 'hist', 'h');
+  const selKeys = (k) => ['in', ['get', 'k'], ['literal', selItems().filter((x) => x.type === 'area' && x.key.startsWith(k)).map((x) => x.key)]];
+  const selPaint = { 'line-color': '#15803D', 'line-width': 3, 'line-opacity': 0.8 };
+  if (B.mode === 'today') { add({ id: 'area-sel-c', type: 'line', source: 'areaC', filter: selKeys('c:'), paint: selPaint }); add({ id: 'area-sel-p', type: 'line', source: 'areaP', filter: selKeys('p:'), paint: selPaint }); }
+  else if (past) add({ id: 'area-sel-h', type: 'line', source: 'hist', filter: selKeys('h:'), paint: selPaint });
   if (S.grat) add({ id: 'grat', type: 'line', source: 'grat', paint: { 'line-color': '#7A8A93', 'line-opacity': 0.45, 'line-width': ['case', ['==', ['get', 'eq'], true], 1.1, 0.6] } });
 
   // Labels
@@ -408,6 +435,8 @@ function buildStyle() {
   }
   if (seaLayer) add(seaLayer);
   // Drawings on top
+  add({ id: 'draw-fill', type: 'fill', source: 'drawFills', paint: { 'fill-color': ['get', 'fc'], 'fill-opacity': ['get', 'fo'] } });
+  add({ id: 'draw-fill-sel', type: 'line', source: 'drawFills', filter: ['==', ['get', 'sel'], 1], paint: { 'line-color': '#15803D', 'line-width': 6, 'line-opacity': 0.25 } });
   for (const [dash, arr] of [['solid', null], ['dashed', [3, 2]], ['dotted', [0.1, 2]]]) {
     add({ id: 'draw-' + dash, type: 'line', source: 'drawLines', filter: ['==', ['get', 'dash'], dash], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['get', 'width'], ...(arr ? { 'line-dasharray': arr } : {}) } });
   }
@@ -416,7 +445,12 @@ function buildStyle() {
   add({ id: 'draw-heads', type: 'symbol', source: 'drawPoints', filter: ['==', ['get', 'kind'], 'head'], layout: { 'icon-image': 'arrowhead', 'icon-size': ['get', 'hs'], 'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true }, paint: { 'icon-color': ['get', 'color'] } });
   add({ id: 'draw-pins', type: 'symbol', source: 'drawPoints', filter: ['==', ['get', 'kind'], 'pin'], layout: { 'icon-image': ['get', 'icon'], 'icon-size': ['get', 'isz'], 'icon-allow-overlap': true, 'text-field': ['get', 'txt'], 'text-font': fontExpr(), 'text-size': ['get', 'ts'], 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-allow-overlap': true }, paint: { 'text-color': ['get', 'color'] } });
   add({ id: 'draw-text', type: 'symbol', source: 'drawPoints', filter: ['==', ['get', 'kind'], 'text'], layout: { 'text-field': ['get', 'txt'], 'text-font': fontExpr(), 'text-size': ['get', 'ts'], 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-max-width': 14 }, paint: { 'text-color': ['get', 'color'] } });
-  add({ id: 'draw-pending', type: 'circle', source: 'drawPoints', filter: ['==', ['get', 'kind'], 'pending'], paint: { 'circle-radius': 5, 'circle-color': '#15803D', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
+  // Points and handles of the path being drawn or edited (js/pathEditor.js)
+  add({ id: 'edit-preview', type: 'line', source: 'editLines', filter: ['==', ['get', 'kind'], 'preview'], paint: { 'line-color': '#15803D', 'line-width': 1.6, 'line-dasharray': [2, 2] } });
+  add({ id: 'edit-bars', type: 'line', source: 'editLines', filter: ['==', ['get', 'kind'], 'bar'], paint: { 'line-color': '#15803D', 'line-width': 1.2 } });
+  add({ id: 'edit-handles', type: 'circle', source: 'editPts', filter: ['==', ['get', 'kind'], 'h'], paint: { 'circle-radius': 4.5, 'circle-color': '#15803D', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } });
+  add({ id: 'edit-first', type: 'circle', source: 'editPts', filter: ['==', ['get', 'first'], 1], paint: { 'circle-radius': 10, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#15803D', 'circle-stroke-width': 1.5 } });
+  add({ id: 'edit-anchors', type: 'circle', source: 'editPts', filter: ['==', ['get', 'kind'], 'a'], paint: { 'circle-radius': ['case', ['==', ['get', 'sel'], 1], 6.5, 5], 'circle-color': ['case', ['==', ['get', 'sel'], 1], '#15803D', '#FFFFFF'], 'circle-stroke-color': '#15803D', 'circle-stroke-width': ['case', ['==', ['get', 'corner'], 1], 3.5, 2] } });
   add({ id: 'draw-snap', type: 'circle', source: 'drawPoints', filter: ['==', ['get', 'kind'], 'snap'], paint: { 'circle-radius': 11, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#15803D', 'circle-stroke-width': 2.5 } });
 
   const style = { version: 8, glyphs: GLYPHS, projection: { type: 'globe' }, sources, layers };
@@ -448,11 +482,20 @@ map.setMissingStyleImageResolver((id) => {
 });
 map.on('error', (e) => { const m = e && e.error && e.error.message; if (m && !/aborted|AbortError/i.test(m)) console.warn('Map:', m); });
 let styleTimer = null;
-function refresh() { clearTimeout(styleTimer); styleTimer = setTimeout(() => { map.setStyle(buildStyle(), { diff: true }); afterChange(); }, 30); }
+function refresh() { clearTimeout(styleTimer); styleTimer = setTimeout(() => { map.setStyle(buildStyle(), { diff: true }); afterChange(); }, 30); history && history.touch(); }
+const setData = (id, d) => { const s = map.getSource(id); if (s) s.setData(d); };
+// Only the drawings and the editing overlay (fast enough for every mouse move)
+function refreshDrawings() {
+  const dr = drawingFeatures(), ed = editor ? editor.features() : { pts: EMPTY, lines: EMPTY };
+  setData('drawLines', dr.lines); setData('drawFills', dr.fills); setData('drawPoints', dr.points);
+  setData('editPts', ed.pts); setData('editLines', ed.lines);
+  history && history.touch();
+}
 function refreshData() {
-  const dr = drawingFeatures();
-  const set = (id, d) => { const s = map.getSource(id); if (s) s.setData(d); };
-  set('drawLines', dr.lines); set('drawPoints', dr.points); set('places', placeFeatures());
+  refreshDrawings();
+  setData('places', placeFeatures()); setData('areaC', Areas.countriesFC()); setData('areaP', Areas.provincesFC());
+  const selKeys = (k) => ['in', ['get', 'k'], ['literal', selItems().filter((x) => x.type === 'area' && x.key.startsWith(k)).map((x) => x.key)]];
+  for (const k of ['c', 'p', 'h']) if (map.getLayer('area-sel-' + k)) map.setFilter('area-sel-' + k, selKeys(k + ':'));
   if (map.getLayer('more-places')) map.setFilter('more-places', morePlacesFilter());
   afterChange();
 }
@@ -462,7 +505,7 @@ function afterChange() { renderOverlay(); updateVisible(); }
 // Each legend item: { label, kind: line | swatch | grad | icon, ... }
 function legendItems() {
   const st = STYLES[S.style], L = S.layers, B = L.borders, out = [];
-  if (B.on && B.countries) out.push({ kind: 'line', v: { ...B.line, color: B.line.color || st.border }, label: B.mode === 'past' ? 'Border, ' + yearText(B.year) : 'Country border' });
+  if (B.on && B.countries) out.push({ kind: 'line', v: { ...B.line, color: B.line.color || st.border, band: B.line.band || st.band }, label: B.mode === 'past' ? 'Border, ' + yearText(B.year) : 'Country border' });
   if (B.on && B.mode === 'today' && B.provinces) out.push({ kind: 'line', v: { ...B.provLine, color: B.provLine.color || st.border }, label: 'Province or state border' });
   if (L.water.on && L.water.rivers) out.push({ kind: 'line', v: { ...L.water.line, color: L.water.line.color || st.river }, label: 'River' });
   if (L.roads.on && (L.roads.motorways || L.roads.main)) out.push({ kind: 'line', v: { ...L.roads.line, color: L.roads.line.color || st.road }, label: 'Highway' });
@@ -506,10 +549,10 @@ function addColour(c) {
   c = c.toUpperCase(); if (S.palette.includes(c)) return c;
   S.palette[1 + (S.palMem % 4)] = c; S.palMem++; return c;
 }
-function swatchesHtml(cur) {
+function swatchesHtml(cur, at = 'pc', extra = []) {
   const custom = /^#[0-9a-f]{6}$/i.test(cur || '') && !S.palette.includes(cur.toUpperCase()) ? cur : '#7E22CE';
-  return `<div class="iconrow">${S.palette.map((c) => `<button class="swatch ${(cur || '').toUpperCase() === c ? 'on' : ''}" data-pc="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}
-    <label class="addc" title="Add your own colour. It replaces red, then green, blue and white.">+<input type="color" data-pcustom value="${custom}" aria-label="Add your own colour"></label></div>`;
+  return `<div class="iconrow">${[...S.palette, ...extra.filter((c) => !S.palette.includes(c))].map((c) => `<button class="swatch ${(cur || '').toUpperCase() === c ? 'on' : ''}" data-${at}="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}
+    <label class="addc" title="Add your own colour. It replaces red, then green, blue and white.">+<input type="color" data-${at}custom value="${custom}" aria-label="Add your own colour"></label></div>`;
 }
 const HEADS = ['start', 'end', 'both', 'none'];
 const HEAD_NAME = { start: 'Arrow at the start', end: 'Arrow at the end', both: 'Arrows at both ends', none: 'No arrow' };
@@ -523,9 +566,14 @@ function renderPop() {
     h += `<div class="plbl">Colour</div>${swatchesHtml(v.color)}
       <div class="plbl">Style</div><div class="iconrow">${c.styles.map((s) => `<button class="iconbtn wide ${v.style === s ? 'on' : ''}" data-ps="${s}" title="${STYLE_NAME[s]}" aria-label="${STYLE_NAME[s]}">${lineSvg({ ...v, style: s, head: null, width: 1.6 }, 40, 14)}</button>`).join('')}</div>
       <div class="plbl">Width</div><div class="numslider"><input type="range" data-pn="width" min="${c.min}" max="${c.max}" step="0.1" value="${v.width}"><input type="number" data-pn="width" min="${c.min}" max="${c.max}" step="0.1" value="${v.width}" aria-label="Width"></div>`;
+    if (c.band && v.style === 'band') h += `<div class="plbl">Band colour (the soft line behind the border)</div>${swatchesHtml(v.band, 'pb', [STYLES[S.style].band])}`;
     if (c.bend) h += `<div class="plbl">Bend</div><div class="numslider"><input type="range" data-pn="bend" min="-80" max="80" step="1" value="${Math.round(v.bend * 100)}"><input type="number" data-pn="bend" min="-80" max="80" step="1" value="${Math.round(v.bend * 100)}" aria-label="Bend"></div>`;
     if (c.arrows) h += `<div class="plbl">Arrows (click to change)</div><button class="chip arrowbtn" data-ph title="Cycles: start, end, both, none">${lineSvg({ ...v, style: 'solid', width: 2 }, 52, 16)}<span>${HEAD_NAME[v.head || 'none']}</span></button>`;
     h += `<div class="pprev">${lineSvg(v, 220, 34, !!c.bend)}</div>`;
+  } else if (c.kind === 'fill') {
+    h += `<div class="plbl">Fill colour</div>${swatchesHtml(v.color)}
+      <div class="plbl">Opacity (%)</div><div class="numslider"><input type="range" data-pn="opacity" min="0" max="100" step="5" value="${Math.round(v.opacity * 100)}"><input type="number" data-pn="opacity" min="0" max="100" step="5" value="${Math.round(v.opacity * 100)}" aria-label="Opacity"></div>
+      <div class="pprev"><i class="fillprev" style="background:${esc(v.color)};opacity:${v.opacity}"></i></div>`;
   } else {
     h += `<div class="plbl">Shape</div><div class="iconrow">${SHAPES.map((s) => `<button class="iconbtn ${v.shape === s ? 'on' : ''}" data-pshape="${s}" aria-label="${s}">${shapeSvg(s, v.color, v.filled)}</button>`).join('')}</div>
       ${c.noFill ? '' : `<div class="plbl">Fill</div><div class="row"><button class="chip ${v.filled ? 'on' : ''}" data-pfill="1">Filled</button><button class="chip ${!v.filled ? 'on' : ''}" data-pfill="0">Outline</button></div>`}
@@ -541,7 +589,9 @@ function renderPop() {
   const commit = (patch) => { c.set(patch, true); renderPop(); };
   pop.querySelector('[data-px]').onclick = closePop;
   pop.querySelectorAll('[data-pc]').forEach((b) => (b.onclick = () => commit({ color: b.dataset.pc })));
-  pop.querySelector('[data-pcustom]').onchange = (e) => commit({ color: addColour(e.target.value) });
+  pop.querySelector('[data-pccustom]').onchange = (e) => commit({ color: addColour(e.target.value) });
+  pop.querySelectorAll('[data-pb]').forEach((b) => (b.onclick = () => commit({ band: b.dataset.pb })));
+  const pbc = pop.querySelector('[data-pbcustom]'); if (pbc) pbc.onchange = (e) => commit({ band: addColour(e.target.value) });
   pop.querySelectorAll('[data-ps]').forEach((b) => (b.onclick = () => commit({ style: b.dataset.ps })));
   pop.querySelectorAll('[data-pshape]').forEach((b) => (b.onclick = () => commit({ shape: b.dataset.pshape })));
   pop.querySelectorAll('[data-pfill]').forEach((b) => (b.onclick = () => commit({ filled: b.dataset.pfill === '1' })));
@@ -549,29 +599,30 @@ function renderPop() {
   const bb = pop.querySelector('[data-pbold]'); if (bb) bb.onclick = () => commit({ bold: !v.bold });
   const ib = pop.querySelector('[data-pitalic]'); if (ib) ib.onclick = () => commit({ italic: !v.italic });
   pop.querySelectorAll('[data-pn]').forEach((inp) => {
-    const f = inp.dataset.pn, val = () => { const n = +inp.value; return f === 'bend' ? n / 100 : n; };
+    const pct = f0 => f0 === 'bend' || f0 === 'opacity';
+    const f = inp.dataset.pn, val = () => { const n = +inp.value; return pct(f) ? n / 100 : n; };
     inp.oninput = () => {
       if (inp.value === '' || !isFinite(+inp.value)) return;
       pop.querySelectorAll(`[data-pn="${f}"]`).forEach((o) => { if (o !== inp) o.value = inp.value; });
       c.set({ [f]: val() }, false);
       const pv = pop.querySelector('.pprev'), nv = c.get();
-      pv.innerHTML = c.kind === 'line' ? lineSvg(nv, 220, 34, !!c.bend) : shapeSvg(nv.shape, nv.color, nv.filled, Math.round(14 + nv.size * 2));
+      pv.innerHTML = c.kind === 'line' ? lineSvg(nv, 220, 34, !!c.bend) : c.kind === 'fill' ? `<i class="fillprev" style="background:${esc(nv.color)};opacity:${nv.opacity}"></i>` : shapeSvg(nv.shape, nv.color, nv.filled, Math.round(14 + nv.size * 2));
     };
-    inp.onchange = () => { if (isFinite(+inp.value) && inp.value !== '') c.set({ [f]: Math.min(+inp.max * (f === 'bend' ? 0.01 : 1), Math.max(+inp.min * (f === 'bend' ? 0.01 : 1), val())) }, true); };
+    inp.onchange = () => { if (isFinite(+inp.value) && inp.value !== '') c.set({ [f]: Math.min(+inp.max * (pct(f) ? 0.01 : 1), Math.max(+inp.min * (pct(f) ? 0.01 : 1), val())) }, true); };
   });
 }
-document.addEventListener('pointerdown', (e) => { if (popCtx && !e.target.closest('#pop') && !e.target.closest('[data-lp],[data-ip],[data-dlp],[data-dip]')) closePop(); }, true);
+document.addEventListener('pointerdown', (e) => { if (popCtx && !e.target.closest('#pop') && !e.target.closest('[data-lp],[data-ip],[data-dlp],[data-dip],[data-dfp]')) closePop(); }, true);
 // Targets for the layer panel's buttons
 const LINE_TARGETS = {
-  borders: () => ({ cfg: S.layers.borders.line, fb: () => STYLES[S.style].border, title: 'Country borders', styles: ['band', 'solid', 'dashed', 'dotted'], min: 0.2, max: 4 }),
+  borders: () => ({ cfg: S.layers.borders.line, fb: () => STYLES[S.style].border, title: 'Country borders', styles: ['band', 'solid', 'dashed', 'dotted'], min: 0.2, max: 4, band: true }),
   prov: () => ({ cfg: S.layers.borders.provLine, fb: () => STYLES[S.style].border, title: 'Province and state borders', styles: ['solid', 'dashed', 'dotted'], min: 0.2, max: 4 }),
   rivers: () => ({ cfg: S.layers.water.line, fb: () => STYLES[S.style].river, title: 'Rivers', styles: ['solid', 'dashed', 'dotted'], min: 0.3, max: 5 }),
   roads: () => ({ cfg: S.layers.roads.line, fb: () => STYLES[S.style].road, title: 'Highways and roads', styles: ['solid', 'dashed', 'dotted'], min: 0.3, max: 5 })
 };
 function lineTarget(key) {
   const t = LINE_TARGETS[key]();
-  return { kind: 'line', title: t.title, styles: t.styles, min: t.min, max: t.max,
-    get: () => ({ ...t.cfg, color: t.cfg.color || t.fb() }),
+  return { kind: 'line', title: t.title, styles: t.styles, min: t.min, max: t.max, band: t.band,
+    get: () => ({ ...t.cfg, color: t.cfg.color || t.fb(), band: t.cfg.band || STYLES[S.style].band }),
     set: (patch, final) => { Object.assign(t.cfg, patch); refresh(); if (final) updatePanels(); } };
 }
 function iconObj(key) { const P = S.layers.places; if (key.startsWith('g:')) return P.groups.find((g) => g.id === key.slice(2)); return { pop: P.icon, cap: P.capIcon, maj: P.majIcon }[key]; }
@@ -584,23 +635,43 @@ function iconTarget(key) {
 }
 
 // ---------- Tools ----------
-const TOOLS = [['select', 'Select'], ['pin', 'Pin'], ['text', 'Text'], ['line', 'Line'], ['curve', 'Curved Line']];
-const draft = { color: '#B3261E', dash: 'solid', head: 'end', width: 3, bend: 0.3 };
-const HINTS = { select: 'Drag to turn the globe, scroll to zoom, click to select. Ctrl+click to select several of the same kind.', pin: 'Click on the map to place a pin.', text: 'Click on the map to place a text.', line: 'Click the start, then the end. Ends snap to labelled places; hold Alt to stop snapping.', curve: 'Click the start, then the end. Ends snap to labelled places; hold Alt to stop snapping.' };
+const TOOLS = [['select', 'Select'], ['pin', 'Pin'], ['text', 'Text'], ['line', 'Line'], ['shape', 'Shape'], ['area', 'Countries']];
+// Styles for the next line and the next shape
+const draft = {
+  line: { color: '#B3261E', dash: 'solid', head: 'end', width: 3 },
+  shape: { color: '#15803D', dash: 'solid', head: 'none', width: 2, fill: { color: '#15803D', opacity: 0.25 } }
+};
+const HINTS = {
+  select: 'Drag to turn the globe, scroll to zoom, click to select. Ctrl+click to select several of the same kind.',
+  pin: 'Click on the map to place a pin.', text: 'Click on the map to place a text.',
+  line: 'Click to add points; drag while clicking to bend. Double-click or Enter to finish. Space+drag moves the globe.',
+  shape: 'Click to add points; click the first point (or double-click) to close the shape. Space+drag moves the globe.',
+  area: 'Click a country (or a province) to colour it. Ctrl+click to pick several.'
+};
+const undoIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>';
+const redoIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg>';
 function setTool(t) {
-  tool = t; pending = null; snapAt = null;
-  $('tools').innerHTML = TOOLS.map(([k, n]) => `<button data-tool="${k}" class="${tool === k ? 'on' : ''}">${n}</button>`).join('') + `<span class="hint" style="margin-left:auto;align-self:center">${HINTS[tool]}</span>`;
+  if (editor && editor.drawing) editor.finish();
+  tool = t; snapAt = null;
+  if (editor) editor.node = -1;
+  $('tools').innerHTML = TOOLS.map(([k, n]) => `<button data-tool="${k}" class="${tool === k ? 'on' : ''}">${n}</button>`).join('')
+    + `<span class="tsep"></span><button class="ib" id="tUndo" title="Undo (Ctrl+Z)" aria-label="Undo">${undoIcon}</button><button class="ib" id="tRedo" title="Redo (Ctrl+Y)" aria-label="Redo">${redoIcon}</button>`
+    + `<span class="hint" style="margin-left:auto;align-self:center">${HINTS[tool]}</span>`;
   $('tools').querySelectorAll('[data-tool]').forEach((b) => (b.onclick = () => setTool(b.dataset.tool)));
+  $('tUndo').onclick = () => history && history.undo();
+  $('tRedo').onclick = () => history && history.redo();
   $('mapwrap').classList.toggle('drawing', tool !== 'select');
   if (map.getSource('drawPoints')) refreshData();
+  if (tool === 'area') Areas.loadCountries().then(() => refreshData()).catch((e) => setStatus('Could not load country shapes: ' + e.message, 5000));
   renderInspector();
 }
-function addDrawing(d) { d.id = nextId++; S.drawings.push(d); undo.push(d.id); select({ type: 'drawing', id: d.id }); refreshData(); }
-// Snapping: a line end near a labelled place's icon (or a labelled pin) jumps to its centre
+function addDrawing(d) { d.id = nextId++; S.drawings.push(d); select({ type: 'drawing', id: d.id }); refreshData(); return d; }
+// Snapping: a line point near a labelled place's icon (or a labelled pin) jumps to its centre
+const SNAP_PX = 4;
 function snapPoint(e) {
   if (e.originalEvent && e.originalEvent.altKey) return null;
   const layers = ['places-picked', 'places', 'draw-pins'].filter((id) => map.getLayer(id));
-  const r = 12, box = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
+  const r = SNAP_PX, box = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
   let best = null, bestD = Infinity;
   for (const f of map.queryRenderedFeatures(box, { layers })) {
     if (f.layer.id === 'draw-pins' && !f.properties.txt) continue;
@@ -611,27 +682,65 @@ function snapPoint(e) {
 }
 let snapFrame = 0;
 map.on('mousemove', (e) => {
-  if (tool !== 'line' && tool !== 'curve') return;
+  if (tool !== 'line' && tool !== 'shape') return;
   cancelAnimationFrame(snapFrame);
-  snapFrame = requestAnimationFrame(() => { const s = snapPoint(e); if (String(s) !== String(snapAt)) { snapAt = s; refreshData(); } });
+  snapFrame = requestAnimationFrame(() => { const s = snapPoint(e); if (String(s) !== String(snapAt)) { snapAt = s; refreshDrawings(); } });
 });
 
-const CLICKABLE = ['draw-text', 'draw-pins', 'draw-solid', 'draw-dashed', 'draw-dotted', 'draw-heads', 'places-picked', 'places', 'hist-names', 'country-names', 'sea-names', 'river-names', 'river-names-low', 'mtn-names', 'rivers', 'rivers-low', 'mtn-area'];
-map.on('click', (e) => {
+// The path editor (js/pathEditor.js) handles mouse presses for drawing and for dragging points
+editor = createPathEditor({
+  map,
+  tool: () => tool,
+  selectedPath,
+  snap: snapPoint,
+  createPath: (ll, closed) => addDrawing(Paths.newPath(ll, draft[closed ? 'shape' : 'line'], closed)),
+  removePath: (path) => { S.drawings = S.drawings.filter((x) => x !== path); if (sel && drawingOf(sel) === undefined) { sel = null; selMore = []; } },
+  changed: (path, live) => { refreshDrawings(); if (!live) renderInspector(); },
+  finished: (path) => { setTool('select'); if (path) select({ type: 'drawing', id: path.id }); else { sel = null; refreshData(); renderInspector(); } },
+  selectNode: () => renderInspector()
+});
+history = createHistory({
+  getState: () => S,
+  restore: async (st) => {
+    if (editor) editor.cancel();
+    const { open, camera } = S;
+    S = { ...st, open, camera };
+    nextId = Math.max(nextId, ...S.drawings.map((x) => x.id + 1));
+    const keep = (x) => (x.type === 'drawing' ? !!drawingOf(x) : true);
+    if (sel && !keep(sel)) sel = null; selMore = selMore.filter(keep);
+    if (S.layers.borders.mode === 'past') await loadHist(S.layers.borders.year);
+    await Promise.all(Areas.neededProvinceFiles(S.areas).map(Areas.loadProvinces));
+    updateRight(); updatePanels(); renderInspector(); map.setStyle(buildStyle(), { diff: true }); afterChange();
+  }
+});
+
+const CLICKABLE = ['draw-text', 'draw-pins', 'draw-solid', 'draw-dashed', 'draw-dotted', 'draw-heads', 'draw-fill', 'places-picked', 'places', 'hist-names', 'country-names', 'sea-names', 'river-names', 'river-names-low', 'mtn-names', 'rivers', 'rivers-low', 'mtn-area'];
+map.on('click', async (e) => {
+  if (editor.consumeClick()) return;
   let ll = [+e.lngLat.lng.toFixed(5), +e.lngLat.lat.toFixed(5)];
+  const multi = e.originalEvent && (e.originalEvent.ctrlKey || e.originalEvent.metaKey);
   if (tool === 'pin') { addDrawing({ type: 'pin', a: ll, color: '#14201A', text: '', shape: 'circle', filled: true, isize: 7 }); return setTool('select'); }
   if (tool === 'text') { addDrawing({ type: 'text', a: ll, color: '#14201A', text: 'Text', size: 16 }); return setTool('select'); }
-  if (tool === 'line' || tool === 'curve') {
-    ll = snapPoint(e) || ll;
-    if (!pending) { pending = ll; refreshData(); return; }
-    addDrawing({ type: tool, a: pending, b: ll, color: draft.color, dash: draft.dash, head: draft.head, width: draft.width, bend: tool === 'curve' ? draft.bend : 0 });
-    pending = null; return setTool('select');
+  if (tool === 'line' || tool === 'shape') return;
+  if (tool === 'area') {
+    const past = S.layers.borders.mode === 'past';
+    if (past && !data.hist) await loadHist(S.layers.borders.year);
+    let a = null;
+    try { a = await Areas.areaAt(past ? 'h' : areaLevel, ll, data.hist && data.hist.features); } catch (err) { setStatus('Could not load the shapes: ' + err.message, 5000); return; }
+    if (!a) { if (!multi) { sel = null; selMore = []; refreshData(); renderInspector(); } return; }
+    const s = { type: 'area', key: a.key, name: a.name, ko: a.ko || null, c: a.c || Areas.countryCodeOf(a.key), country: a.country || null };
+    if (multi && sel && sel.type === 'area') {
+      if (sameItem(s, sel)) sel = selMore.shift() || null;
+      else if (selMore.some((x) => sameItem(x, s))) selMore = selMore.filter((x) => !sameItem(x, s));
+      else selMore.push(s);
+      refreshData(); renderInspector(); return;
+    }
+    return select(s);
   }
   const layers = CLICKABLE.filter((id) => map.getLayer(id));
   const box = [[e.point.x - 5, e.point.y - 5], [e.point.x + 5, e.point.y + 5]];
   const f = map.queryRenderedFeatures(box, { layers })[0];
-  const multi = e.originalEvent && (e.originalEvent.ctrlKey || e.originalEvent.metaKey);
-  if (!f) { if (!multi) { sel = null; selMore = []; refreshData(); renderInspector(); } return; }
+  if (!f) { if (!multi) { sel = null; selMore = []; editor.node = -1; refreshData(); renderInspector(); } return; }
   const id = f.layer.id, p = f.properties;
   let s;
   if (id.startsWith('draw-')) s = { type: 'drawing', id: p.id };
@@ -649,6 +758,7 @@ map.on('click', (e) => {
     else selMore.push(s);
     refreshData(); renderInspector(); return;
   }
+  if (!(sel && sameItem(s, sel))) editor.node = -1;
   select(s);
 });
 function select(s) { sel = s; selMore = []; refreshData(); renderInspector(); }
@@ -671,12 +781,39 @@ function bindLabelEditor(key, then) {
 }
 const lineBtn = (attr, v, title, curve) => `<button class="ib" ${attr} title="${esc(title)}" aria-label="${esc(title)}">${lineSvg(v, 24, 14, curve)}</button>`;
 const iconBtn = (attr, ic, title) => `<button class="ib" ${attr} title="${esc(title)}" aria-label="${esc(title)}">${shapeSvg(ic.shape, ic.color, ic.filled, 18)}</button>`;
-// Line editor for one or more drawn lines (and for the next line to draw)
-function drawLineTarget(list, title, curve) {
-  return { kind: 'line', title, styles: ['solid', 'dashed', 'dotted'], min: 1, max: 12, bend: curve, arrows: true,
-    get: () => { const d = list[0]; return { color: d.color, style: d.dash, width: d.width, head: d.head || 'none', bend: d.bend ?? 0.3 }; },
-    set: (patch, final) => { for (const d of list) { for (const [k, v] of Object.entries(patch)) d[k === 'style' ? 'dash' : k] = v; } if (list[0] === draft) { if (final) renderInspector(); return; } refreshData(); if (final) renderInspector(); } };
+// Line editor for one or more drawn lines or shape outlines (and for the next one to draw)
+function drawLineTarget(list, title, arrows = true) {
+  const isDraft = list[0] === draft.line || list[0] === draft.shape;
+  return { kind: 'line', title, styles: ['solid', 'dashed', 'dotted'], min: arrows ? 1 : 0, max: 12, arrows,
+    get: () => { const d = list[0]; return { color: d.color, style: d.dash, width: d.width, head: d.head || 'none' }; },
+    set: (patch, final) => { for (const d of list) { for (const [k, v] of Object.entries(patch)) d[k === 'style' ? 'dash' : k] = v; } if (!isDraft) refreshData(); if (final) renderInspector(); } };
 }
+// Fill editor for shapes (and the next shape)
+function drawFillTarget(list, title) {
+  const isDraft = list[0] === draft.shape;
+  return { kind: 'fill', title,
+    get: () => ({ ...list[0].fill }),
+    set: (patch, final) => { for (const d of list) d.fill = { ...d.fill, ...patch }; if (!isDraft) refreshData(); if (final) renderInspector(); } };
+}
+// Fill and outline editors for countries, provinces and past countries
+const AREA_DEFAULT = { fill: '#F2C14E', opacity: 0.6 };
+function areaFillTarget(items, title) {
+  const cur = () => S.areas[items[0].key] || {};
+  return { kind: 'fill', title,
+    get: () => ({ color: cur().fill || AREA_DEFAULT.fill, opacity: cur().opacity ?? AREA_DEFAULT.opacity }),
+    set: (patch, final) => {
+      for (const it of items) { const a = S.areas[it.key] = { ...(S.areas[it.key] || {}), c: it.c || undefined, n: it.name }; a.fill = patch.color || a.fill || AREA_DEFAULT.fill; if (patch.opacity !== undefined) a.opacity = patch.opacity; else a.opacity ??= AREA_DEFAULT.opacity; }
+      refresh(); if (final) renderInspector();
+    } };
+}
+function areaLineTarget(items, title) {
+  const cur = () => (S.areas[items[0].key] || {}).line || { color: '#B3261E', style: 'solid', width: 2 };
+  return { kind: 'line', title, styles: ['solid', 'dashed', 'dotted'], min: 0.3, max: 8,
+    get: () => ({ ...cur() }),
+    set: (patch, final) => { for (const it of items) { const a = S.areas[it.key] = { ...(S.areas[it.key] || {}), c: it.c || undefined, n: it.name }; a.line = { ...cur(), ...(a.line || {}), ...patch }; } refresh(); if (final) renderInspector(); } };
+}
+const fillBtn = (attr, f, title) => `<button class="ib" ${attr} title="${esc(title)}" aria-label="${esc(title)}"><i class="fillprev small" style="background:${esc(f.color)};opacity:${Math.max(0.15, f.opacity)}"></i></button>`;
+const PATH_HELP = 'Drag a point or a handle to reshape it. Click the line to add a point. Double-click a point to make it a sharp corner or smooth again. Alt+drag a handle to bend one side only. Delete removes the selected point.';
 function placeIconTarget(items, title) {
   // items: drawings (pins) and place keys
   const first = items[0];
@@ -695,13 +832,27 @@ const findPlace = (key) => data.places.find((x) => x.key === key) || S.layers.pl
 function renderInspector() {
   const box = $('inspector');
   let html = '<h2>Selected</h2>';
-  // While drawing a line: the style for the next one
-  if (tool === 'line' || tool === 'curve') {
-    const curve = tool === 'curve';
-    box.innerHTML = html + `<div class="row"><b style="flex:1">${curve ? 'New curved line' : 'New line'}</b>${lineBtn('data-dlp="draft"', { color: draft.color, style: draft.dash, width: draft.width, head: draft.head, bend: draft.bend }, 'Style for the next line', curve)}</div>
-      <p class="hint">Click its icon to set colour, style, width${curve ? ', bend' : ''} and arrows. ${HINTS[tool]}</p>`;
-    box.querySelector('[data-dlp]').onclick = (e) => openPop(e.currentTarget, drawLineTarget([draft], curve ? 'Next curved line' : 'Next line', curve));
+  // While drawing a line or shape: the style for the next one
+  if (tool === 'line' || tool === 'shape') {
+    const sh = tool === 'shape', dft = draft[tool], d = editor && editor.drawing;
+    box.innerHTML = html + `<div class="row"><b style="flex:1">${sh ? 'New shape' : 'New line'}</b>${lineBtn('data-dlp="draft"', { color: dft.color, style: dft.dash, width: dft.width, head: sh ? null : dft.head }, sh ? 'Outline for the next shape' : 'Style for the next line')}${sh ? fillBtn('data-dfp="draft"', dft.fill, 'Fill for the next shape') : ''}</div>
+      <p class="hint">${HINTS[tool]} Hold Alt to stop points snapping to places.</p>
+      ${d ? `<div class="row"><button class="chip on" id="dFinish">Finish ${sh ? 'shape' : 'line'} (${d.nodes.length} point${d.nodes.length === 1 ? '' : 's'})</button></div>` : ''}`;
+    box.querySelector('[data-dlp]').onclick = (e) => openPop(e.currentTarget, drawLineTarget([dft], sh ? 'Next shape: outline' : 'Next line', !sh));
+    const fb = box.querySelector('[data-dfp]'); if (fb) fb.onclick = (e) => openPop(e.currentTarget, drawFillTarget([dft], 'Next shape: fill'));
+    if ($('dFinish')) $('dFinish').onclick = () => editor.finish();
     return;
+  }
+  if (tool === 'area') {
+    const past = S.layers.borders.mode === 'past';
+    html += past ? `<p class="hint">Click a past country to colour it or change its outline. The style stays with that name in every year.</p>`
+      : areaLevelHtml();
+    if (!selItems().length) {
+      box.innerHTML = html + (past ? '' : `<p class="hint">${HINTS.area}</p>`) + areaListHtml();
+      box.querySelectorAll('[data-alevel]').forEach((b) => (b.onclick = () => { areaLevel = b.dataset.alevel; renderInspector(); }));
+      bindAreaList(box);
+      return;
+    }
   }
   const items = selItems();
   if (!items.length) { box.innerHTML = html + '<p class="hint">Click a place, a label, a river or a drawing on the map to edit it here. Ctrl+click adds more of the same kind.</p>'; return; }
@@ -711,12 +862,17 @@ function renderInspector() {
     if (!p) { sel = null; return renderInspector(); }
     const ic = iconFor(p), pk = pickOf(p.key), P = S.layers.places;
     html += `<p><b>${esc(nameIn(p.name, p.ko, p.local))}</b><br><span class="hint">${esc([p.region, p.country].filter(Boolean).join(', '))}${p.pop ? ' · ' + fmtPop(p.pop) : ''}<br>${coordText(p.at)}</span></p>
+      ${p.key.startsWith('xy:') && pk ? `<label class="field">Name<input class="txt" id="xyEditName" value="${esc(p.name)}"></label><div class="coords"><label>Latitude<input type="number" class="txt" id="xyEditLat" step="any" min="-90" max="90" value="${p.at[1]}"></label><label>Longitude<input type="number" class="txt" id="xyEditLon" step="any" min="-180" max="180" value="${p.at[0]}"></label></div>` : ''}
       ${labelEditor('p:' + p.key, nameIn(p.name, p.ko, p.local))}
       <div class="row" style="margin-top:6px"><span style="flex:1">Icon</span>${iconBtn('data-dip="place"', ic, 'Icon for this place')}<button class="chip" id="insIconReset">Use group icon</button></div>
       ${pk ? `<label class="field">Group<select class="small" id="insGroup">${P.groups.map((g) => `<option value="${g.id}" ${groupOf(pk).id === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>` : `<button class="chip" id="insAddGrp">Add to “${esc((P.groups.find((g) => g.id === P.addTo) || P.groups[0]).name)}”</button>`}
       <div class="row"><button class="chip danger" id="insHide">Hide this place</button></div>`;
     box.innerHTML = html;
     bindLabelEditor('p:' + p.key, () => { refreshData(); renderInspector(); });
+    if ($('xyEditName')) {
+      $('xyEditName').onchange = (e) => { const n = e.target.value.trim(); if (n) { pk.name = pk.local = n; refreshData(); updatePanels(); renderInspector(); } };
+      $('xyEditLat').onchange = $('xyEditLon').onchange = () => { const la = +$('xyEditLat').value, lo = +$('xyEditLon').value; if (isFinite(la) && isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180) { pk.at = [+lo.toFixed(5), +la.toFixed(5)]; refreshData(); renderInspector(); } };
+    }
     box.querySelector('[data-dip]').onclick = (e) => openPop(e.currentTarget, placeIconTarget([{ p }], 'Icon for ' + nameIn(p.name, p.ko, p.local)));
     $('insIconReset').onclick = () => { delete S.icons[p.key]; refreshData(); renderInspector(); };
     if ($('insGroup')) $('insGroup').onchange = (e) => { pk.group = e.target.value; refreshData(); updatePanels(); };
@@ -738,11 +894,15 @@ function renderInspector() {
     bindLabelEditor(key, () => { refresh(); renderInspector(); });
     $('rvHide').onclick = () => { W.hidden.push(sel.name); W.chosen = W.chosen.filter((x) => x !== sel.name); sel = null; refresh(); renderInspector(); updatePanels(); };
     $('rvChoose').onclick = () => { W.chosen = chosen ? W.chosen.filter((x) => x !== sel.name) : [...W.chosen, sel.name]; refresh(); renderInspector(); updatePanels(); };
+  } else if (sel.type === 'area') {
+    html += `<p><b>${esc(S.lang === 'ko' && sel.ko ? sel.ko : sel.name)}</b><br><span class="hint">${sel.key.startsWith('p:') ? 'Province or state' + (sel.country ? ', ' + esc(sel.country) : '') : sel.key.startsWith('h:') ? 'Past country (same style in every year)' : 'Country'}</span></p>` + areaEditorHtml([sel]);
+    box.innerHTML = html; bindAreaEditor(box, [sel]);
   } else if (sel.type === 'drawing') {
     const d = drawingOf(sel);
     if (!d) { sel = null; return renderInspector(); }
     const upd = (patch) => { Object.assign(d, patch); refreshData(); renderInspector(); };
-    html += `<p><b>${{ pin: 'Pin', text: 'Text', line: 'Line', curve: 'Curved Line' }[d.type]}</b></p>`;
+    const isPath = d.type === 'path';
+    html += `<p><b>${isPath ? (d.closed ? 'Shape' : 'Line') : { pin: 'Pin', text: 'Text' }[d.type]}</b>${isPath ? `<br><span class="hint">${d.nodes.length} points${editor.node >= 0 && d.nodes[editor.node] ? ` · point ${editor.node + 1} selected (${{ auto: 'smooth', smooth: 'smooth', corner: 'corner' }[d.nodes[editor.node].mode]})` : ''}</span>` : ''}</p>`;
     if (d.type === 'pin') html += `<div class="coords"><label>Latitude<input type="number" class="txt" id="dLat" step="0.0001" min="-90" max="90" value="${d.a[1]}"></label><label>Longitude<input type="number" class="txt" id="dLon" step="0.0001" min="-180" max="180" value="${d.a[0]}"></label></div>
       <span class="hint">${coordText(d.a)}</span>
       <div class="row" style="margin-top:8px"><span style="flex:1">Icon</span>${iconBtn('data-dip="pin"', { shape: d.shape || 'circle', color: d.color, filled: d.filled ?? true }, 'Pin icon')}</div>`;
@@ -750,7 +910,12 @@ function renderInspector() {
       <div class="row"><button class="chip ${(d.bold ?? d.type === 'pin') ? 'on' : ''}" id="dBold"><b>B</b> Bold</button><button class="chip ${d.italic ? 'on' : ''}" id="dItalic"><i>I</i> Italic</button>
       <label class="check" style="margin-left:auto">Size<input type="number" class="txt" id="dSize" min="6" max="60" value="${d.size || (d.type === 'pin' ? 13 : 16)}" style="width:64px;padding:4px 6px"></label></div>`;
     if (d.type === 'text') html += `<div class="field">Colour${swatchRow(d.color)}</div>`;
-    if (d.type === 'line' || d.type === 'curve') html += `<div class="row"><span style="flex:1">Style</span>${lineBtn('data-dlp="one"', { color: d.color, style: d.dash, width: d.width, head: d.head, bend: d.bend }, 'Line style', d.type === 'curve')}</div>`;
+    if (isPath) {
+      html += `<div class="row"><span style="flex:1">${d.closed ? 'Outline' : 'Style'}</span>${lineBtn('data-dlp="one"', { color: d.color, style: d.dash, width: d.width, head: d.closed ? null : d.head }, d.closed ? 'Outline' : 'Line style')}</div>`;
+      if (d.closed) html += `<div class="row"><span style="flex:1">Fill</span>${fillBtn('data-dfp="one"', d.fill || draft.shape.fill, 'Fill')}</div>`;
+      html += `<div class="row">${d.nodes.length > 2 ? `<button class="chip" id="dClose">${d.closed ? 'Open the shape (make a line)' : 'Close into a shape'}</button>` : ''}${editor.node >= 0 ? `<button class="chip" id="dCorner">Make point ${d.nodes[editor.node]?.mode === 'corner' ? 'smooth' : 'a corner'}</button><button class="chip" id="dNodeDel">Delete point</button>` : ''}</div>
+        <p class="hint">${PATH_HELP}</p>`;
+    }
     html += `<button class="chip danger" id="dDel">Delete</button>`;
     box.innerHTML = html;
     box.querySelectorAll('[data-sc]').forEach((b) => (b.onclick = () => upd({ color: b.dataset.sc })));
@@ -760,11 +925,43 @@ function renderInspector() {
     if ($('dSize')) $('dSize').onchange = (e) => upd({ size: +e.target.value || undefined });
     if ($('dBold')) $('dBold').onclick = () => upd({ bold: !(d.bold ?? d.type === 'pin') });
     if ($('dItalic')) $('dItalic').onclick = () => upd({ italic: !d.italic });
-    const lb = box.querySelector('[data-dlp]'); if (lb) lb.onclick = (e) => openPop(e.currentTarget, drawLineTarget([d], d.type === 'curve' ? 'Curved Line' : 'Line', d.type === 'curve'));
+    const lb = box.querySelector('[data-dlp]'); if (lb) lb.onclick = (e) => openPop(e.currentTarget, drawLineTarget([d], d.closed ? 'Shape outline' : 'Line', !d.closed));
+    const fb = box.querySelector('[data-dfp]'); if (fb) fb.onclick = (e) => openPop(e.currentTarget, drawFillTarget([d], 'Shape fill'));
+    if ($('dClose')) $('dClose').onclick = () => { d.closed = !d.closed; if (d.closed && !d.fill) d.fill = { ...draft.shape.fill }; refreshData(); renderInspector(); };
+    if ($('dCorner')) $('dCorner').onclick = () => { Paths.toggleCorner(d, editor.node); refreshData(); renderInspector(); };
+    if ($('dNodeDel')) $('dNodeDel').onclick = () => { editor.deleteNode(); if (!drawingOf(sel)) sel = null; refreshData(); renderInspector(); };
     const pb = box.querySelector('[data-dip]'); if (pb) pb.onclick = (e) => openPop(e.currentTarget, placeIconTarget([{ d }], 'Pin icon'));
     $('dDel').onclick = () => { S.drawings = S.drawings.filter((x) => x.id !== d.id); sel = null; refreshData(); renderInspector(); };
   }
 }
+const areaLevelHtml = () => `<div class="seg" style="margin-bottom:8px"><button data-alevel="c" class="${areaLevel === 'c' ? 'on' : ''}">Countries</button><button data-alevel="p" class="${areaLevel === 'p' ? 'on' : ''}">Provinces and states</button></div>`;
+$('inspector').addEventListener('click', (e) => { const b = e.target.closest('[data-alevel]'); if (b && !b.onclick) { areaLevel = b.dataset.alevel; renderInspector(); } });
+// Fill and outline of selected countries, provinces or past countries
+function areaEditorHtml(items) {
+  const a = S.areas[items[0].key] || {};
+  const f = { color: a.fill || AREA_DEFAULT.fill, opacity: a.fill ? a.opacity ?? AREA_DEFAULT.opacity : 0 };
+  const l = a.line || { color: '#B3261E', style: 'solid', width: 2 };
+  return `<div class="row"><span style="flex:1">Fill${a.fill ? '' : ' <span class="hint">(none)</span>'}</span>${fillBtn('data-afill', f, 'Fill colour')}${a.fill ? '<button class="chip" id="aNoFill">No fill</button>' : ''}</div>
+    <div class="row"><span style="flex:1">Outline${a.line ? '' : ' <span class="hint">(ordinary border)</span>'}</span>${lineBtn('data-aline', l, 'Outline')}${a.line ? '<button class="chip" id="aNoLine">Ordinary</button>' : ''}</div>
+    ${items.some((it) => S.areas[it.key]) ? '<button class="chip" id="aReset">Reset to normal</button>' : ''}
+    <p class="hint">Shapes come from Natural Earth: sharp down to about a single country; the sea is drawn over them so coasts stay crisp.</p>`;
+}
+function bindAreaEditor(box, items) {
+  const tidy = () => { for (const it of items) { const a = S.areas[it.key]; if (a && !a.fill && !a.line) delete S.areas[it.key]; } refresh(); renderInspector(); };
+  box.querySelector('[data-afill]').onclick = (e) => openPop(e.currentTarget, areaFillTarget(items, items.length > 1 ? `${items.length} areas: fill` : 'Fill'));
+  box.querySelector('[data-aline]').onclick = (e) => openPop(e.currentTarget, areaLineTarget(items, items.length > 1 ? `${items.length} areas: outline` : 'Outline'));
+  if ($('aNoFill')) $('aNoFill').onclick = () => { for (const it of items) if (S.areas[it.key]) { delete S.areas[it.key].fill; delete S.areas[it.key].opacity; } tidy(); };
+  if ($('aNoLine')) $('aNoLine').onclick = () => { for (const it of items) if (S.areas[it.key]) delete S.areas[it.key].line; tidy(); };
+  if ($('aReset')) $('aReset').onclick = () => { for (const it of items) delete S.areas[it.key]; tidy(); };
+}
+// The areas you have coloured, for the Countries tool's panel
+function areaListHtml() {
+  const mode = S.layers.borders.mode === 'past' ? 'h:' : null;
+  const list = Object.entries(S.areas).filter(([k]) => (mode ? k.startsWith(mode) : !k.startsWith('h:')));
+  if (!list.length) return '';
+  return `<div class="sub" style="margin-top:10px">Coloured so far</div><div class="pills">${list.map(([k, v]) => `<span class="pill"><i class="fillprev small" style="background:${esc(v.fill || '#fff')};opacity:${v.fill ? 1 : 0.2}"></i>${esc(v.n || k.slice(2))}<button data-unarea="${esc(k)}" aria-label="Reset">×</button></span>`).join('')}</div>`;
+}
+function bindAreaList(box) { box.querySelectorAll('[data-unarea]').forEach((b) => (b.onclick = () => { delete S.areas[b.dataset.unarea]; refresh(); renderInspector(); })); }
 function coordText(a) { const [lo, la] = a; return `${Math.abs(la).toFixed(4)}° ${la >= 0 ? 'N' : 'S'}, ${Math.abs(lo).toFixed(4)}° ${lo >= 0 ? 'E' : 'W'}`; }
 function swatchRow(cur) {
   return `<div class="iconrow">${S.palette.map((c) => `<button class="swatch ${(cur || '').toUpperCase() === c ? 'on' : ''}" data-sc="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}<label class="addc" title="Add your own colour">+<input type="color" data-scustom value="#7E22CE" aria-label="Add your own colour"></label></div>`;
@@ -773,10 +970,13 @@ function swatchRow(cur) {
 function renderMulti(box, items) {
   const kind = kindOf(items[0]);
   const ds = items.map(drawingOf).filter(Boolean), places = items.filter((s) => s.type === 'place').map((s) => findPlace(s.key)).filter(Boolean);
-  const names = [...places.map((p) => nameIn(p.name, p.ko, p.local)), ...ds.map((d) => d.text || { pin: 'Pin', text: 'Text', line: 'Line', curve: 'Curved Line' }[d.type])];
-  let h = `<h2>Selected</h2><p><b>${items.length} ${KIND_NAME[kind]}</b></p><div class="pills">${names.slice(0, 30).map((n) => `<span class="pill" style="padding-right:10px">${esc(n)}</span>`).join('')}</div>
+  const areas = items.filter((s) => s.type === 'area');
+  const names = [...places.map((p) => nameIn(p.name, p.ko, p.local)), ...areas.map((a) => a.name), ...ds.map((d) => d.text || (d.type === 'path' ? (d.closed ? 'Shape' : 'Line') : { pin: 'Pin', text: 'Text' }[d.type]))];
+  let h = `<h2>Selected</h2>${tool === 'area' && S.layers.borders.mode === 'today' ? areaLevelHtml() : ''}<p><b>${items.length} ${KIND_NAME[kind]}</b></p><div class="pills">${names.slice(0, 30).map((n) => `<span class="pill" style="padding-right:10px">${esc(n)}</span>`).join('')}</div>
     <p class="hint">Changes apply to all of them. Ctrl+click one again to take it out.</p>`;
-  if (kind === 'line' || kind === 'curve') h += `<div class="row"><span style="flex:1">Style</span>${lineBtn('data-dlp="multi"', { color: ds[0].color, style: ds[0].dash, width: ds[0].width, head: ds[0].head, bend: ds[0].bend }, 'Line style for all', kind === 'curve')}</div>`;
+  if (kind === 'line' || kind === 'shape') h += `<div class="row"><span style="flex:1">${kind === 'shape' ? 'Outline' : 'Style'}</span>${lineBtn('data-dlp="multi"', { color: ds[0].color, style: ds[0].dash, width: ds[0].width, head: kind === 'shape' ? null : ds[0].head }, 'Line style for all')}</div>`;
+  if (kind === 'shape') h += `<div class="row"><span style="flex:1">Fill</span>${fillBtn('data-dfp="multi"', ds[0].fill || draft.shape.fill, 'Fill for all')}</div>`;
+  if (kind === 'area') h += areaEditorHtml(areas);
   if (kind === 'pin' || kind === 'labelled') {
     const first = places[0] ? iconFor(places[0]) : { shape: ds[0].shape || 'circle', color: ds[0].color, filled: ds[0].filled ?? true };
     h += `<div class="row"><span style="flex:1">Icon</span>${iconBtn('data-dip="multi"', first, 'Icon for all')}</div>`;
@@ -787,7 +987,9 @@ function renderMulti(box, items) {
   if (ds.length) h += `<button class="chip danger" id="mDel">Delete ${ds.length === items.length ? 'all' : 'the drawn ones'}</button>`;
   box.innerHTML = h;
   const done = () => { refreshData(); renderInspector(); };
-  const lb = box.querySelector('[data-dlp]'); if (lb) lb.onclick = (e) => openPop(e.currentTarget, drawLineTarget(ds, `${ds.length} ${KIND_NAME[kind]}`, kind === 'curve'));
+  const lb = box.querySelector('[data-dlp]'); if (lb) lb.onclick = (e) => openPop(e.currentTarget, drawLineTarget(ds, `${ds.length} ${KIND_NAME[kind]}`, kind === 'line'));
+  const fb = box.querySelector('[data-dfp]'); if (fb) fb.onclick = (e) => openPop(e.currentTarget, drawFillTarget(ds, `${ds.length} shapes: fill`));
+  if (kind === 'area') bindAreaEditor(box, areas);
   const ib = box.querySelector('[data-dip]'); if (ib) ib.onclick = (e) => openPop(e.currentTarget, placeIconTarget([...places.map((p) => ({ p })), ...ds.map((d) => ({ d }))], `Icon for ${items.length}`));
   const textStyle = (patch) => {
     for (const d of ds) Object.assign(d, patch);
@@ -930,9 +1132,16 @@ function updatePanels() {
       <form class="search" id="pickForm" style="margin-top:6px"><input id="placeSearch" type="search" placeholder="Add a place: type a name" value="${esc(localQuery)}" autocomplete="off"></form>
       ${P.groups.length > 1 ? `<label class="check">Add to<select class="small" id="addTo">${P.groups.map((g) => `<option value="${g.id}" ${P.addTo === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>` : ''}
       ${results.length ? `<div class="results">${results.map((p) => `<button data-pick="${esc(p.key)}">${esc(nameIn(p.name, p.ko, p.local))}<small>${esc([p.region, p.country].filter(Boolean).join(', '))}${p.pop ? ' · ' + fmtPop(p.pop) : ''}</small></button>`).join('')}</div>` : ''}
+      <details class="addxy" ${S.open.addxy ? 'open' : ''}><summary>Add a place by latitude and longitude</summary>
+        <form id="xyForm" class="xyform" autocomplete="off">
+          <label class="field">Name<input class="txt" id="xyName" placeholder="For example: Battle of Hastings" required></label>
+          <div class="coords"><label>Latitude<input type="number" class="txt" id="xyLat" step="any" min="-90" max="90" placeholder="50.91" required></label><label>Longitude<input type="number" class="txt" id="xyLon" step="any" min="-180" max="180" placeholder="0.49" required></label></div>
+          <span class="hint">North and east are positive, south and west negative (37.57, 126.98 is Seoul).</span>
+          <button class="chip on" type="submit">Add place</button>
+        </form></details>
       ${localQuery.trim().length >= 2 ? `<button class="chip" id="worldSearch">Search every place in the world for “${esc(localQuery.trim())}”</button>` : ''}
       ${remote ? (remote.length ? `<div class="results">${remote.map((p, i) => `<button data-rpick="${i}">${esc(nameIn(p.name, p.ko, p.local))}<small>${esc([p.kind, p.region, p.country].filter(Boolean).join(' · '))}</small></button>`).join('')}</div>` : '<p class="hint">Nothing found.</p>') : ''}
-      ${P.hidden.length ? `<span class="hint">Hidden places (click × to show again)</span><div class="pills">${P.hidden.map((k) => `<span class="pill off">${esc(k.split('|')[0])}<button data-unhide="${esc(k)}" aria-label="Show again">×</button></span>`).join('')}</div>` : ''}
+      ${P.hidden.length ? `<span class="hint">Hidden places (click × to show again)</span><div class="pills">${P.hidden.map((k) => `<span class="pill off">${esc(k.startsWith('xy:') ? 'Your place' : k.split('|')[0])}<button data-unhide="${esc(k)}" aria-label="Show again">×</button></span>`).join('')}</div>` : ''}
       <details class="inview" ${S.open.inview ? 'open' : ''}><summary>Places in view (${vis.length})</summary>
       <div class="list">${vis.slice(0, 150).map((p) => `<div class="check"><span>${esc(nameIn(p.name, p.ko, p.local))}</span><span class="why">${isPick(p.key) ? esc(groupOf(pickOf(p.key)).name) : placeReasons(p).join(', ')}</span><button class="chip" style="min-height:24px" data-hide="${esc(p.key)}">Hide</button></div>`).join('') || '<p class="hint">None in view.</p>'}</div></details></div>`;
   }
@@ -998,6 +1207,14 @@ function updatePanels() {
   };
   if ($('pickForm')) $('pickForm').onsubmit = (e) => { e.preventDefault(); const r = searchLocal(localQuery); if (!r.length) doWorld(); };
   if ($('worldSearch')) $('worldSearch').onclick = doWorld;
+  const xy = el.querySelector('details.addxy'); if (xy) xy.ontoggle = () => { S.open.addxy = xy.open; };
+  if ($('xyForm')) $('xyForm').onsubmit = (e) => {
+    e.preventDefault();
+    const name = $('xyName').value.trim(), la = +$('xyLat').value, lo = +$('xyLon').value;
+    if (!name || $('xyLat').value === '' || $('xyLon').value === '' || !isFinite(la) || !isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) { setStatus('Give a name, a latitude from -90 to 90 and a longitude from -180 to 180.', 4000); return; }
+    // A place you typed in behaves like one added from search: it goes in your group, with its label and icon
+    pick({ key: 'xy:' + Date.now().toString(36), name, ko: null, local: name, at: [+lo.toFixed(5), +la.toFixed(5)], country: '', region: '' });
+  };
 }
 let mtnQuery = '';
 function updateVisible() {
@@ -1029,9 +1246,13 @@ $('vWorld').onclick = () => map.flyTo({ zoom: 1.7, pitch: 0, bearing: 0, duratio
 $('btnHelp').onclick = () => $('dlgHelp').showModal();
 document.addEventListener('keydown', (e) => {
   if (e.target.closest('input,textarea,select')) return;
-  if ((e.ctrlKey || e.metaKey) && e.key === 'z') { const id = undo.pop(); if (id) { S.drawings = S.drawings.filter((d) => d.id !== id); sel = null; selMore = []; refreshData(); renderInspector(); } e.preventDefault(); }
-  if (e.key === 'Escape') { if (popCtx) return closePop(); setTool('select'); sel = null; selMore = []; refreshData(); renderInspector(); }
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) { history.redo(); e.preventDefault(); return; }
+  if ((e.ctrlKey || e.metaKey) && k === 'z') { history.undo(); e.preventDefault(); return; }
+  if (e.key === 'Enter' && editor.drawing) { editor.finish(); e.preventDefault(); return; }
+  if (e.key === 'Escape') { if (popCtx) return closePop(); if (editor.drawing) return editor.finish(); setTool('select'); sel = null; selMore = []; refreshData(); renderInspector(); }
   if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (tool === 'select' && selectedPath() && editor.node >= 0) { editor.deleteNode(); if (!drawingOf(sel)) sel = null; refreshData(); renderInspector(); e.preventDefault(); return; }
     const ids = new Set(selItems().filter((s) => s.type === 'drawing').map((s) => s.id));
     if (ids.size) { S.drawings = S.drawings.filter((d) => !ids.has(d.id)); sel = null; selMore = []; refreshData(); renderInspector(); }
   }
@@ -1071,7 +1292,7 @@ async function exportPng(scale) {
         else if (it.kind === 'swatch') { ctx.globalAlpha = it.alpha; ctx.fillStyle = it.color; ctx.fillRect(x + 10, yy - 5, 22, 10); }
         else {
           const v = it.v, lw = Math.max(1, Math.min(3, v.width * 1.2));
-          if (v.style === 'band') { ctx.strokeStyle = STYLES[S.style].band; ctx.lineWidth = lw * 3 + 4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x + 12, yy); ctx.lineTo(x + 30, yy); ctx.stroke(); }
+          if (v.style === 'band') { ctx.strokeStyle = v.band || STYLES[S.style].band; ctx.lineWidth = lw * 3 + 4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x + 12, yy); ctx.lineTo(x + 30, yy); ctx.stroke(); }
           ctx.lineCap = v.style === 'dotted' ? 'round' : 'butt'; ctx.strokeStyle = v.color; ctx.lineWidth = lw;
           if (v.style === 'dashed') ctx.setLineDash([lw * 3, lw * 2]); else if (v.style === 'dotted') ctx.setLineDash([0.01, lw * 2.2]);
           ctx.beginPath(); ctx.moveTo(x + 10, yy); ctx.lineTo(x + 32, yy); ctx.stroke();
@@ -1123,19 +1344,26 @@ function migrate(st) {
     if (L.borders) { L.borders.line = { color: null, style: L.borders.look === 'dashed' ? 'dashed' : 'band', width: 0.9 }; L.borders.countries = true; L.borders.provNames = !!L.borders.provinces; }
     if (L.places && L.places.capIcon && L.places.capIcon.on === false) L.places.capIcon = { ...L.places.icon };
   }
+  // v1 Lines and Curved Lines become editable paths (js/paths.js)
+  if ((st.v || 2) < 4) st.drawings = (st.drawings || []).map((d) => (d.type === 'line' || d.type === 'curve' ? { ...Paths.fromOldLine(d), id: d.id } : d));
   return st;
 }
 async function openState(st) {
   const d = defaultState();
   st = migrate(st);
   S = { ...d, ...st, layers: Object.fromEntries(Object.entries(d.layers).map(([k, v]) => [k, { ...v, ...((st.layers || {})[k] || {}) }])) };
-  S.v = 3; S.palette = S.palette || [...PALETTE];
+  S.v = 4; S.palette = S.palette || [...PALETTE]; S.areas = S.areas || {};
+  S.layers.borders.line = { ...d.layers.borders.line, ...S.layers.borders.line };
   const P = S.layers.places; if (!P.groups || !P.groups.length) P.groups = d.layers.places.groups;
   for (const pk of P.picks) if (!P.groups.some((g) => g.id === pk.group)) pk.group = P.groups[0].id;
   if (!P.groups.some((g) => g.id === P.addTo)) P.addTo = P.groups[0].id;
   nextId = Math.max(1, ...S.drawings.map((x) => x.id + 1)); sel = null; selMore = []; closePop();
+  if (editor) editor.cancel();
   if (S.layers.borders.mode === 'past') await loadHist(S.layers.borders.year);
+  if (Object.keys(S.areas).some((k) => !k.startsWith('h:'))) await Areas.loadCountries().catch(() => {});
+  await Promise.all(Areas.neededProvinceFiles(S.areas).map(Areas.loadProvinces));
   map.jumpTo(S.camera); updateRight(); updatePanels(); renderInspector(); refresh();
+  history.reset();
 }
 $('btnNew').onclick = async () => { await openState(defaultState()); };
 
@@ -1145,8 +1373,8 @@ setTool('select'); updateRight(); renderOverlay();
   try {
     await Promise.all([loadBase(), S.layers.borders.mode === 'past' ? loadHist(S.layers.borders.year) : null]);
     map.once('idle', () => setStatus(''));
-    refresh(); updatePanels(); viewInfo();
+    refresh(); updatePanels(); viewInfo(); history.reset();
     setTimeout(() => { if ($('status').textContent) setStatus('The map is taking a while. If it stays blank, check your internet connection.'); }, 12000);
   } catch (e) { setStatus('Could not load map data: ' + e.message); }
 })();
-window.atlas = { map, get state() { return S; } };
+window.atlas = { map, get state() { return S; }, get editor() { return editor; }, get history() { return history; } };

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Atlas Maker</title>
-<meta name="description" content="Make clean maps for history and geography: a globe you can turn and zoom, detailed rivers, borders past and present, terrain, places with your own icons, labels in English and Korean, arrows and notes, exported as images.">
+<meta name="description" content="Make clean maps for history and geography: a globe you can turn and zoom, detailed rivers, borders past and present, terrain, places with your own icons, labels in English and Korean, editable lines and shapes, coloured countries, exported as images.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="lib/maplibre-gl.css">
@@ -107,6 +107,7 @@
       <tr><td>All towns and villages</td><td>OpenStreetMap. More appear as you zoom in, so they never crowd. A town already shown from your list is not repeated.</td></tr>
       <tr><td>Rivers</td><td>Natural Earth when zoomed out, OpenStreetMap from zoom 5.</td></tr>
       <tr><td>Mountain ranges</td><td>Natural Earth's named mountain regions.</td></tr>
+      <tr><td>Country and province colours</td><td>Natural Earth shapes (1:10 million scale), drawn under the sea so coasts stay crisp.</td></tr>
       <tr><td>Terrain</td><td>Satellite elevation data (AWS Terrain Tiles).</td></tr>
       <tr><td>Forests, ice, sand</td><td>OpenStreetMap land cover. Forests and deserts from about zoom 7, ice earlier.</td></tr>
     </table>
@@ -118,7 +119,14 @@
     <h3>Moving around</h3>
     <p class="hint">Drag to turn the globe; scroll to zoom. Right-drag (or Ctrl+drag) to rotate and tilt; with Terrain and 3D mountains on, tilting shows the mountains in 3D. The compass under the + and − buttons shows where north is: click it to face north again.</p>
     <p class="hint">Names keep their accents (Ürümqi, São Paulo), and you can search without them (urumqi, sao paulo).</p>
-    <p class="hint">The previous version is still at <a href="v1.0/">Atlas Maker v1.0</a>.</p>
+    <h3>Drawing lines and shapes</h3>
+    <p class="hint"><b>Line</b> and <b>Shape</b>: click to add points; the curve stays smooth by itself. Drag while clicking to pull out handles. Double-click or press Enter to finish; for a shape, click its first point to close it. Hold Space and drag to move the globe while drawing. Points snap to labelled places nearby (hold Alt to stop that).</p>
+    <p class="hint">To edit, select a line or shape: drag its points and handles, click on it to add a point, double-click a point to make it a sharp corner (or smooth again), Alt+drag a handle to bend one side only, Delete to remove the selected point. A piece between two sharp corners follows the shortest route over the globe, like a flight path.</p>
+    <h3>Colouring countries and provinces</h3>
+    <p class="hint">Choose <b>Countries</b> in the toolbar, then click a country (or switch to Provinces and states) to give it a fill colour or its own outline. In history mode it colours past countries, and the colour stays with that country's name in every year. The shapes come from Natural Earth: sharp down to about one country on screen.</p>
+    <h3>Undo</h3>
+    <p class="hint">Ctrl+Z undoes any change, Ctrl+Y (or Ctrl+Shift+Z) redoes it. The arrows in the toolbar do the same.</p>
+    <p class="hint">Earlier versions are still online: <a href="v1.1/">Atlas Maker v1.1</a> and <a href="v1.0/">Atlas Maker v1.0</a>.</p>
     <div class="row end"><button value="close" class="primary">Close</button></div>
   </form>
 </dialog>

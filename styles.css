@@ -134,3 +134,15 @@ select.small{font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--
 .coords label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--soft)}
 .coords input{width:100%;padding:6px 8px}
 .legend svg{flex:none}
+/* v3.0: undo/redo in the toolbar, fill previews, add-by-coordinates form */
+.toolbar .tsep{width:1px;background:var(--line);margin:4px 4px}
+.toolbar button.ib{min-height:30px;padding:0;width:32px;color:var(--soft)}
+.toolbar button.ib:hover{color:var(--green)}
+.fillprev{display:block;width:100%;height:26px;border-radius:6px;border:1px solid var(--line2)}
+.fillprev.small{width:18px;height:14px;border-radius:3px;display:inline-block;vertical-align:middle;margin-right:4px}
+.ib .fillprev.small{margin:0}
+details.addxy{margin-top:8px}
+details.addxy summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--green-d)}
+.xyform{display:flex;flex-direction:column;gap:6px;margin-top:6px;align-items:stretch}
+.xyform .chip{align-self:flex-start}
+.mapwrap.drawing .maplibregl-canvas{cursor:crosshair}
