@@ -1,9 +1,20 @@
-# Atlas Maker (v1.1)
+# Atlas Maker (v3.0)
 
 Live site: https://haekyoungkim0122-wq.github.io/atlas-maker/
-The previous version, v1.0, is still at https://haekyoungkim0122-wq.github.io/atlas-maker/v1.0/ (its files are in `v1.0/`; it shares `data/` and `lib/`). It is also saved as the `v1.0` branch.
+Earlier versions are still online: v1.1 at https://haekyoungkim0122-wq.github.io/atlas-maker/v1.1/ (files in `v1.1/`) and v1.0 at https://haekyoungkim0122-wq.github.io/atlas-maker/v1.0/ (files in `v1.0/`). Both share `data/` and `lib/`.
 
-## What changed in v1.1
+## What changed in v3.0
+- **Lines and shapes you can edit.** The Line tool draws smooth curves through as many points as you click (each join stays smooth by itself); drag while clicking to pull out handles, like a vector editor. The Shape tool does the same and closes into a filled shape. Select one to drag its points and handles, add a point by clicking the line, double-click a point for a sharp corner, Alt+drag a handle to bend one side only.
+- **Straight pieces follow the shortest route over the globe** (a great circle), like flight paths.
+- **Countries tool:** click a country, a province or state, or a past country to give it a fill colour and its own outline. Past countries keep their colour in every year. Shapes from Natural Earth (`data/areas/`).
+- **Undo and redo for every change** (Ctrl+Z, Ctrl+Y, or the arrows in the toolbar).
+- The soft band behind country borders now has its own colour in the border style editor.
+- Snapping to labelled places is three times weaker (4 pixels instead of 12).
+- Places → "Add a place by latitude and longitude": it behaves like a place added from search (label, icon, group).
+- Old maps open with their lines and curved lines turned into editable lines.
+- The drawing code is split into small files in `js/`; see `js/README.md` for how they fit together and where planned upgrades go.
+
+## What changed in v1.1 (kept at /v1.1/)
 - Opens on a clean map titled "My Map": today's country borders and names, every other layer off.
 - Tidier layers panel: one switch per layer, click a layer's name to fold it, options appear only when ticked, and icon buttons on the right open small editors.
 - Borders: Countries and Provinces and states, each with a line-style button (colour, style, width) and an "Aa" names button.
@@ -29,9 +40,10 @@ A map maker for history and geography. You turn and zoom a globe, choose what ap
 ## Files (all at the top of this repository)
 - `index.html`: the page layout
 - `styles.css`: the look (white, green, Inter font)
-- `app.js`: everything the map does
+- `app.js`: the page and the map
+- `js/`: drawing, editing, undo and country colouring (see `js/README.md`)
 - `lib/`: MapLibre GL JS (draws the globe) and topojson-client (reads the past-border files)
-- `data/`: past borders for 49 years (3000 BC to 2010), the list of 7,342 places with population, mountain ranges, and world-scale land, lakes and rivers
+- `data/`: past borders for 49 years (3000 BC to 2010), the list of 7,342 places with population, mountain ranges, world-scale land, lakes and rivers, and `areas/` (Natural Earth country shapes, and province shapes in one file per country)
 
 ## Needs the internet
 The map pieces, terrain and search come from free online services while you use the site:
