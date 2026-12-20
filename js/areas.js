@@ -4,7 +4,9 @@
 //   'c:KOR'   a country today, by its ISO 3166-1 alpha-3 code (the same codes the map tiles use)
 //   'p:KR-11' a province or state, by its ISO 3166-2 code (or Natural Earth's own code if it has none)
 //   'h:Joseon' a past country, by its name in the historical borders (so a style carries across years)
-// Your styles are saved as S.areas[key] = { fill, opacity, line: { color, style, width }, c: 'KOR' }.
+//   'g:3'     several of the above joined into one shape (members listed, the shape is worked out)
+// Your styles are saved as S.areas[key] = { fill, opacity, line: { color, style, width }, c: 'KOR', n: name }.
+// A joined area also has members: [{ key, c, n }]; its outline runs only around the outside.
 //
 // Where the shapes come from is a "provider". Today the only one is Natural Earth (files in
 // data/areas/). A later OpenStreetMap provider only needs to give shapes with the same keys,
@@ -23,11 +25,14 @@ export const provider = PROVIDERS.naturalEarth;
 const store = { countries: null, prov: {}, provList: [], loading: {} };
 const fc = (features) => ({ type: 'FeatureCollection', features });
 
+// Province files are plain GeoJSON, rounded to the same grid everywhere, so neighbouring
+// provinces (even in different countries' files) share exactly the same border points and
+// join without a seam. The countries file is TopoJSON, whose shared borders are exact too.
 async function topo(url) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(url + ' (' + r.status + ')');
   const t = await r.json();
-  const f = topojson.feature(t, t.objects[Object.keys(t.objects)[0]]).features;
+  const f = t.type === 'Topology' ? topojson.feature(t, t.objects[Object.keys(t.objects)[0]]).features : t.features;
   for (const x of f) x.bbox = bboxOf(x.geometry);
   return f;
 }
@@ -74,4 +79,45 @@ export function styleExprs(areas, kind, fallback) {
   };
 }
 // Countries whose province files a saved map needs
-export const neededProvinceFiles = (areas) => [...new Set(Object.entries(areas || {}).filter(([k, v]) => k.startsWith('p:') && v.c).map(([, v]) => v.c))];
+export const neededProvinceFiles = (areas) => [...new Set(Object.entries(areas || {}).flatMap(([k, v]) => (isGroup(k) ? v.members : [{ key: k, c: v.c }])).filter((m) => m.key.startsWith('p:') && m.c).map((m) => m.c))];
+
+// ---- Joined areas ----
+const isGroup = (key) => key && key.startsWith('g:');
+export { isGroup };
+// The joined area a key belongs to, if any
+export const groupOf = (areas, key) => Object.keys(areas || {}).find((g) => isGroup(g) && areas[g].members.some((m) => m.key === key)) || null;
+// Members' codes, expanding any joined areas among the items
+export function membersOf(areas, items) {
+  const out = [];
+  for (const it of items) for (const m of isGroup(it.key) ? (areas[it.key] || { members: [] }).members : [{ key: it.key, c: it.c || undefined, n: it.name }]) if (!out.some((x) => x.key === m.key)) out.push(m);
+  return out;
+}
+function shapeOf(key, histFeatures) {
+  const list = key.startsWith('c:') ? store.countries || [] : key.startsWith('p:') ? store.provList : key.startsWith('h:') ? histFeatures || [] : [];
+  const f = list.find((x) => x.properties.k === key);
+  return f && f.geometry;
+}
+const polys = (g) => (g.type === 'Polygon' ? [g.coordinates] : g.coordinates);
+const cache = new Map();
+// One shape per joined area: the members merged, so the borders between them disappear.
+// past: true for the history map (only 'h:' members), false for today's map.
+export function groupsFC(areas, past, histFeatures, histYear) {
+  const out = [];
+  for (const [k, g] of Object.entries(areas || {})) {
+    if (!isGroup(k)) continue;
+    const ms = g.members.filter((m) => m.key.startsWith('h:') === past);
+    const id = k + '|' + ms.map((m) => m.key).join(',') + '|' + (past ? histYear : store.provList.length + ':' + !!store.countries);
+    let geom = cache.get(id);
+    if (geom === undefined) {
+      const parts = ms.map((m) => shapeOf(m.key, histFeatures)).filter(Boolean).map(polys);
+      geom = null;
+      if (parts.length) {
+        try { const u = polygonClipping.union(...parts); geom = u.length ? { type: 'MultiPolygon', coordinates: u } : null; }
+        catch { geom = { type: 'MultiPolygon', coordinates: parts.flat() }; }
+      }
+      cache.set(id, geom);
+    }
+    if (geom) out.push({ type: 'Feature', properties: { k }, geometry: geom });
+  }
+  return fc(out);
+}

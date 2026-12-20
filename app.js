@@ -314,6 +314,7 @@ function buildStyle() {
   // Countries and provinces as shapes (js/areas.js), for selecting and restyling them
   sources.areaC = { type: 'geojson', data: Areas.countriesFC() };
   sources.areaP = { type: 'geojson', data: Areas.provincesFC() };
+  sources.areaG = { type: 'geojson', data: groupShapes() };
   if (L.terrain.on && L.terrain.three) sources.dem3d = { type: 'raster-dem', tiles: [DEM], tileSize: 256, maxzoom: 14, encoding: 'terrarium' };
   const B = L.borders;
   const past = B.on && B.mode === 'past' && data.hist;
@@ -344,16 +345,18 @@ function buildStyle() {
     else if (past) borderBand(add, band, 'hist-line', { source: 'hist' });
   }
   if (L.terrain.on && L.terrain.shade > 0) add({ id: 'shade', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': L.terrain.shade, 'hillshade-shadow-color': '#4A4237', 'hillshade-highlight-color': '#FFFFFF', 'hillshade-accent-color': '#5A5045' } });
-  const relief = L.terrain.on && L.terrain.colors ? 0.5 : 1;
+  const relief = L.terrain.on && L.terrain.colors ? 0.5 : 1, AG = Areas.styleExprs(S.areas, 'g');
   const AH = Areas.styleExprs(S.areas, 'h', B.fill ? { color: ['coalesce', ['get', 'color'], 'rgba(0,0,0,0)'], opacity: st.histAlpha * relief } : null);
   if (past) {
     if (B.fill || AH.filledKeys.length) add({ id: 'hist-fill', type: 'fill', source: 'hist', ...(B.fill ? {} : { filter: ['in', ['get', 'k'], ['literal', AH.filledKeys]] }), paint: { 'fill-color': AH.fillColor, 'fill-opacity': AH.fillOpacity } });
     if (B.countries) styledLine(add, 'hist-line', { source: 'hist' }, B.line, bColor);
+    if (AG.filledKeys.length) add({ id: 'area-fill-g', type: 'fill', source: 'areaG', filter: ['in', ['get', 'k'], ['literal', AG.filledKeys]], paint: { 'fill-color': AG.fillColor, 'fill-opacity': AG.fillOpacity } });
   }
   // Your colours for countries and provinces today: under the sea, so coasts stay crisp
   const AC = Areas.styleExprs(S.areas, 'c'), AP = Areas.styleExprs(S.areas, 'p');
   if (B.mode === 'today') {
     if (AC.filledKeys.length) add({ id: 'area-fill-c', type: 'fill', source: 'areaC', filter: ['in', ['get', 'k'], ['literal', AC.filledKeys]], paint: { 'fill-color': AC.fillColor, 'fill-opacity': AC.fillOpacity } });
+    if (AG.filledKeys.length) add({ id: 'area-fill-g', type: 'fill', source: 'areaG', filter: ['in', ['get', 'k'], ['literal', AG.filledKeys]], paint: { 'fill-color': AG.fillColor, 'fill-opacity': AG.fillOpacity } });
     if (AP.filledKeys.length) add({ id: 'area-fill-p', type: 'fill', source: 'areaP', filter: ['in', ['get', 'k'], ['literal', AP.filledKeys]], paint: { 'fill-color': AP.fillColor, 'fill-opacity': AP.fillOpacity } });
   }
   const M = L.mountains;
@@ -386,10 +389,12 @@ function buildStyle() {
   // Your outlines for countries, provinces and past countries, above the ordinary borders
   const areaLines = (A, source, prefix) => { for (const l of A.lines) add({ id: `area-line-${prefix}-${l.style}`, type: 'line', source, filter: ['in', ['get', 'k'], ['literal', l.keys]], layout: { 'line-join': 'round', 'line-cap': l.style === 'dotted' ? 'round' : 'butt' }, paint: { 'line-color': l.color, 'line-width': ['interpolate', ['linear'], ['zoom'], 1, ['*', l.width, 0.55], 6, l.width, 10, ['*', l.width, 1.55]], ...(dashOf(l.style) ? { 'line-dasharray': dashOf(l.style) } : {}) } }); };
   if (B.mode === 'today') { areaLines(AC, 'areaC', 'c'); areaLines(AP, 'areaP', 'p'); } else if (past) areaLines(AH, 'hist', 'h');
+  if (B.mode === 'today' || past) areaLines(AG, 'areaG', 'g');
   const selKeys = (k) => ['in', ['get', 'k'], ['literal', selItems().filter((x) => x.type === 'area' && x.key.startsWith(k)).map((x) => x.key)]];
   const selPaint = { 'line-color': '#15803D', 'line-width': 3, 'line-opacity': 0.8 };
   if (B.mode === 'today') { add({ id: 'area-sel-c', type: 'line', source: 'areaC', filter: selKeys('c:'), paint: selPaint }); add({ id: 'area-sel-p', type: 'line', source: 'areaP', filter: selKeys('p:'), paint: selPaint }); }
   else if (past) add({ id: 'area-sel-h', type: 'line', source: 'hist', filter: selKeys('h:'), paint: selPaint });
+  add({ id: 'area-sel-g', type: 'line', source: 'areaG', filter: selKeys('g:'), paint: selPaint });
   if (S.grat) add({ id: 'grat', type: 'line', source: 'grat', paint: { 'line-color': '#7A8A93', 'line-opacity': 0.45, 'line-width': ['case', ['==', ['get', 'eq'], true], 1.1, 0.6] } });
 
   // Labels
@@ -483,6 +488,8 @@ map.setMissingStyleImageResolver((id) => {
 map.on('error', (e) => { const m = e && e.error && e.error.message; if (m && !/aborted|AbortError/i.test(m)) console.warn('Map:', m); });
 let styleTimer = null;
 function refresh() { clearTimeout(styleTimer); styleTimer = setTimeout(() => { map.setStyle(buildStyle(), { diff: true }); afterChange(); }, 30); history && history.touch(); }
+// Joined areas as single shapes, for the map mode being shown
+function groupShapes() { return Areas.groupsFC(S.areas, S.layers.borders.mode === 'past', data.hist && data.hist.features, data.histYear); }
 const setData = (id, d) => { const s = map.getSource(id); if (s) s.setData(d); };
 // Only the drawings and the editing overlay (fast enough for every mouse move)
 function refreshDrawings() {
@@ -493,9 +500,9 @@ function refreshDrawings() {
 }
 function refreshData() {
   refreshDrawings();
-  setData('places', placeFeatures()); setData('areaC', Areas.countriesFC()); setData('areaP', Areas.provincesFC());
+  setData('places', placeFeatures()); setData('areaC', Areas.countriesFC()); setData('areaP', Areas.provincesFC()); setData('areaG', groupShapes());
   const selKeys = (k) => ['in', ['get', 'k'], ['literal', selItems().filter((x) => x.type === 'area' && x.key.startsWith(k)).map((x) => x.key)]];
-  for (const k of ['c', 'p', 'h']) if (map.getLayer('area-sel-' + k)) map.setFilter('area-sel-' + k, selKeys(k + ':'));
+  for (const k of ['c', 'p', 'h', 'g']) if (map.getLayer('area-sel-' + k)) map.setFilter('area-sel-' + k, selKeys(k + ':'));
   if (map.getLayer('more-places')) map.setFilter('more-places', morePlacesFilter());
   afterChange();
 }
@@ -666,17 +673,23 @@ function setTool(t) {
   renderInspector();
 }
 function addDrawing(d) { d.id = nextId++; S.drawings.push(d); select({ type: 'drawing', id: d.id }); refreshData(); return d; }
-// Snapping: a line point near a labelled place's icon (or a labelled pin) jumps to its centre
+// Snapping: a line point jumps to the centre of a labelled place's icon (or a labelled pin)
+// when the mouse is on the icon or within SNAP_PX pixels of its edge. Distances come from the
+// places' own coordinates, so labels never pull.
 const SNAP_PX = 4;
+const iconRadius = (size) => (11.5 * size) / 12 + 1; // icons are drawn at size/12 of a 64px image at 2x
 function snapPoint(e) {
   if (e.originalEvent && e.originalEvent.altKey) return null;
-  const layers = ['places-picked', 'places', 'draw-pins'].filter((id) => map.getLayer(id));
-  const r = SNAP_PX, box = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
+  const cands = [];
+  if (S.layers.places.on) for (const p of data.visibleAll || []) cands.push([p.at, () => iconFor(p).size]);
+  for (const d of S.drawings) if (d.type === 'pin' && d.text) cands.push([d.a, () => d.isize || 7]);
+  const same = (a, b) => { const x = Math.abs(a - b) % 360; return Math.min(x, 360 - x) < 0.01; };
   let best = null, bestD = Infinity;
-  for (const f of map.queryRenderedFeatures(box, { layers })) {
-    if (f.layer.id === 'draw-pins' && !f.properties.txt) continue;
-    const c = f.geometry.coordinates, p = map.project(c), d = Math.hypot(p.x - e.point.x, p.y - e.point.y);
-    if (d < bestD) { bestD = d; best = c; }
+  for (const [c, size] of cands) {
+    const q = map.project(c), d = Math.hypot(q.x - e.point.x, q.y - e.point.y);
+    if (d > 40 || d >= bestD || d > iconRadius(size()) + SNAP_PX) continue;
+    const back = map.unproject(q); // skip places on the far side of the globe
+    if (same(back.lng, c[0]) && Math.abs(back.lat - c[1]) < 0.01) { bestD = d; best = c; }
   }
   return best ? [+best[0].toFixed(5), +best[1].toFixed(5)] : null;
 }
@@ -728,7 +741,8 @@ map.on('click', async (e) => {
     let a = null;
     try { a = await Areas.areaAt(past ? 'h' : areaLevel, ll, data.hist && data.hist.features); } catch (err) { setStatus('Could not load the shapes: ' + err.message, 5000); return; }
     if (!a) { if (!multi) { sel = null; selMore = []; refreshData(); renderInspector(); } return; }
-    const s = { type: 'area', key: a.key, name: a.name, ko: a.ko || null, c: a.c || Areas.countryCodeOf(a.key), country: a.country || null };
+    const gk = Areas.groupOf(S.areas, a.key);
+    const s = gk ? { type: 'area', key: gk, name: S.areas[gk].n } : { type: 'area', key: a.key, name: a.name, ko: a.ko || null, c: a.c || Areas.countryCodeOf(a.key), country: a.country || null };
     if (multi && sel && sel.type === 'area') {
       if (sameItem(s, sel)) sel = selMore.shift() || null;
       else if (selMore.some((x) => sameItem(x, s))) selMore = selMore.filter((x) => !sameItem(x, s));
@@ -797,20 +811,42 @@ function drawFillTarget(list, title) {
 }
 // Fill and outline editors for countries, provinces and past countries
 const AREA_DEFAULT = { fill: '#F2C14E', opacity: 0.6 };
+// Several areas styled together become one joined area ('g:' key): one fill, one outside outline
+let nextGroup = 1;
+function joinAreas(items) {
+  if (items.length < 2) return items;
+  const members = Areas.membersOf(S.areas, items), base = { ...(S.areas[items[0].key] || {}) };
+  for (const it of items) delete S.areas[it.key];
+  for (const m of members) delete S.areas[m.key];
+  while (S.areas['g:' + nextGroup]) nextGroup++;
+  const key = 'g:' + nextGroup++, n = members.map((m) => m.n).filter(Boolean).slice(0, 4).join(' + ') + (members.length > 4 ? ` + ${members.length - 4} more` : '');
+  delete base.members; delete base.c;
+  S.areas[key] = { ...base, n, members };
+  sel = { type: 'area', key, name: n }; selMore = [];
+  return [sel];
+}
+function splitArea(key) {
+  const g = S.areas[key]; if (!g) return;
+  delete S.areas[key];
+  for (const m of g.members) S.areas[m.key] = { c: m.c, n: m.n, ...(g.fill ? { fill: g.fill, opacity: g.opacity } : {}), ...(g.line ? { line: { ...g.line } } : {}) };
+  sel = null; selMore = [];
+}
 function areaFillTarget(items, title) {
+  let joined = false; const J = () => { if (!joined) { items = joinAreas(items); joined = true; } return items; };
   const cur = () => S.areas[items[0].key] || {};
   return { kind: 'fill', title,
     get: () => ({ color: cur().fill || AREA_DEFAULT.fill, opacity: cur().opacity ?? AREA_DEFAULT.opacity }),
     set: (patch, final) => {
-      for (const it of items) { const a = S.areas[it.key] = { ...(S.areas[it.key] || {}), c: it.c || undefined, n: it.name }; a.fill = patch.color || a.fill || AREA_DEFAULT.fill; if (patch.opacity !== undefined) a.opacity = patch.opacity; else a.opacity ??= AREA_DEFAULT.opacity; }
+      for (const it of J()) { const a = S.areas[it.key] = { ...(S.areas[it.key] || {}), c: it.c || undefined, n: it.name }; a.fill = patch.color || a.fill || AREA_DEFAULT.fill; if (patch.opacity !== undefined) a.opacity = patch.opacity; else a.opacity ??= AREA_DEFAULT.opacity; }
       refresh(); if (final) renderInspector();
     } };
 }
 function areaLineTarget(items, title) {
+  let joined = false; const J = () => { if (!joined) { items = joinAreas(items); joined = true; } return items; };
   const cur = () => (S.areas[items[0].key] || {}).line || { color: '#B3261E', style: 'solid', width: 2 };
   return { kind: 'line', title, styles: ['solid', 'dashed', 'dotted'], min: 0.3, max: 8,
     get: () => ({ ...cur() }),
-    set: (patch, final) => { for (const it of items) { const a = S.areas[it.key] = { ...(S.areas[it.key] || {}), c: it.c || undefined, n: it.name }; a.line = { ...cur(), ...(a.line || {}), ...patch }; } refresh(); if (final) renderInspector(); } };
+    set: (patch, final) => { for (const it of J()) { const a = S.areas[it.key] = { ...(S.areas[it.key] || {}), c: it.c || undefined, n: it.name }; a.line = { ...cur(), ...(a.line || {}), ...patch }; } refresh(); if (final) renderInspector(); } };
 }
 const fillBtn = (attr, f, title) => `<button class="ib" ${attr} title="${esc(title)}" aria-label="${esc(title)}"><i class="fillprev small" style="background:${esc(f.color)};opacity:${Math.max(0.15, f.opacity)}"></i></button>`;
 const PATH_HELP = 'Drag a point or a handle to reshape it. Click the line to add a point. Double-click a point to make it a sharp corner or smooth again. Alt+drag a handle to bend one side only. Delete removes the selected point.';
@@ -895,7 +931,7 @@ function renderInspector() {
     $('rvHide').onclick = () => { W.hidden.push(sel.name); W.chosen = W.chosen.filter((x) => x !== sel.name); sel = null; refresh(); renderInspector(); updatePanels(); };
     $('rvChoose').onclick = () => { W.chosen = chosen ? W.chosen.filter((x) => x !== sel.name) : [...W.chosen, sel.name]; refresh(); renderInspector(); updatePanels(); };
   } else if (sel.type === 'area') {
-    html += `<p><b>${esc(S.lang === 'ko' && sel.ko ? sel.ko : sel.name)}</b><br><span class="hint">${sel.key.startsWith('p:') ? 'Province or state' + (sel.country ? ', ' + esc(sel.country) : '') : sel.key.startsWith('h:') ? 'Past country (same style in every year)' : 'Country'}</span></p>` + areaEditorHtml([sel]);
+    html += `<p><b>${esc(S.lang === 'ko' && sel.ko ? sel.ko : sel.name)}</b><br><span class="hint">${Areas.isGroup(sel.key) ? `Joined area of ${(S.areas[sel.key]?.members || []).length}: one fill, one outline around the outside` : sel.key.startsWith('p:') ? 'Province or state' + (sel.country ? ', ' + esc(sel.country) : '') : sel.key.startsWith('h:') ? 'Past country (same style in every year)' : 'Country'}</span></p>` + areaEditorHtml([sel]);
     box.innerHTML = html; bindAreaEditor(box, [sel]);
   } else if (sel.type === 'drawing') {
     const d = drawingOf(sel);
@@ -943,7 +979,8 @@ function areaEditorHtml(items) {
   const l = a.line || { color: '#B3261E', style: 'solid', width: 2 };
   return `<div class="row"><span style="flex:1">Fill${a.fill ? '' : ' <span class="hint">(none)</span>'}</span>${fillBtn('data-afill', f, 'Fill colour')}${a.fill ? '<button class="chip" id="aNoFill">No fill</button>' : ''}</div>
     <div class="row"><span style="flex:1">Outline${a.line ? '' : ' <span class="hint">(ordinary border)</span>'}</span>${lineBtn('data-aline', l, 'Outline')}${a.line ? '<button class="chip" id="aNoLine">Ordinary</button>' : ''}</div>
-    ${items.some((it) => S.areas[it.key]) ? '<button class="chip" id="aReset">Reset to normal</button>' : ''}
+    <div class="row">${items.length > 1 ? '<button class="chip on" id="aJoin">Join into one shape</button>' : ''}${items.length === 1 && Areas.isGroup(items[0].key) ? '<button class="chip" id="aSplit">Split apart</button>' : ''}${items.some((it) => S.areas[it.key]) ? '<button class="chip" id="aReset">Reset to normal</button>' : ''}</div>
+    ${items.length > 1 ? '<p class="hint">Giving them a fill or outline joins them into one shape, with no lines between them.</p>' : ''}
     <p class="hint">Shapes come from Natural Earth: sharp down to about a single country; the sea is drawn over them so coasts stay crisp.</p>`;
 }
 function bindAreaEditor(box, items) {
@@ -952,7 +989,9 @@ function bindAreaEditor(box, items) {
   box.querySelector('[data-aline]').onclick = (e) => openPop(e.currentTarget, areaLineTarget(items, items.length > 1 ? `${items.length} areas: outline` : 'Outline'));
   if ($('aNoFill')) $('aNoFill').onclick = () => { for (const it of items) if (S.areas[it.key]) { delete S.areas[it.key].fill; delete S.areas[it.key].opacity; } tidy(); };
   if ($('aNoLine')) $('aNoLine').onclick = () => { for (const it of items) if (S.areas[it.key]) delete S.areas[it.key].line; tidy(); };
-  if ($('aReset')) $('aReset').onclick = () => { for (const it of items) delete S.areas[it.key]; tidy(); };
+  if ($('aReset')) $('aReset').onclick = () => { for (const it of items) delete S.areas[it.key]; if (items.some((it) => Areas.isGroup(it.key))) { sel = null; selMore = []; } tidy(); };
+  if ($('aJoin')) $('aJoin').onclick = () => { const [g] = joinAreas(items); const a = S.areas[g.key]; if (!a.fill && !a.line) { a.fill = AREA_DEFAULT.fill; a.opacity = AREA_DEFAULT.opacity; } refresh(); renderInspector(); };
+  if ($('aSplit')) $('aSplit').onclick = () => { splitArea(items[0].key); refresh(); renderInspector(); };
 }
 // The areas you have coloured, for the Countries tool's panel
 function areaListHtml() {
@@ -1377,4 +1416,4 @@ setTool('select'); updateRight(); renderOverlay();
     setTimeout(() => { if ($('status').textContent) setStatus('The map is taking a while. If it stays blank, check your internet connection.'); }, 12000);
   } catch (e) { setStatus('Could not load map data: ' + e.message); }
 })();
-window.atlas = { map, get state() { return S; }, get editor() { return editor; }, get history() { return history; } };
+window.atlas = { map, get state() { return S; }, get editor() { return editor; }, get history() { return history; }, get snapAt() { return snapAt; } };
